@@ -141,6 +141,7 @@ public class WinFormsDesktopForm : DesktopForm
     protected override void RecreateToolbarsAndMenus()
     {
         base.RecreateToolbarsAndMenus();
+        _mainToolStrip.ShowItemToolTips = ToolbarConfig.IsToolbarButtonShown(ToolbarButtons.SaveOriginalPdf);
         _toolbarFormatter.RelayoutToolbar(_mainToolStrip, EtoPlatform.Current.GetScaleFactor(this));
     }
 
@@ -150,7 +151,7 @@ public class WinFormsDesktopForm : DesktopForm
         _mainToolStrip = ((ToolBarHandler) ToolBar.Handler).Control;
         _profilesToolStrip = new WF.ToolStrip();
 
-        _mainToolStrip.ShowItemToolTips = false;
+        _mainToolStrip.ShowItemToolTips = ToolbarConfig.IsToolbarButtonShown(ToolbarButtons.SaveOriginalPdf);
         _mainToolStrip.TabStop = true;
         EtoPlatform.Current.AttachDpiDependency(this,
             scale => _mainToolStrip.ImageScalingSize = new Size((int) (32 * scale), (int) (32 * scale)));
@@ -327,6 +328,11 @@ public class WinFormsDesktopForm : DesktopForm
             TextImageRelation = WF.TextImageRelation.ImageAboveText
         };
         ApplyCommand(item, command);
+        if (command == Commands.SaveOriginalPdf)
+        {
+            item.AutoToolTip = false;
+            item.ToolTipText = command.ToolTip;
+        }
         _mainToolStrip.Items.Add(item);
     }
 

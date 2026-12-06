@@ -114,7 +114,11 @@ public abstract class DesktopForm : EtoFormBase
         // The thumbnails have badges that depend on OCR results, which can complete in bulk, so we batch the updates
         imageListViewBehavior.BadgesChanged += (_, _) => QueueBadgeRefresh();
         _desktopController.ImportActivityChanged += (_, _) =>
+        {
             imageListViewBehavior.SetImportActive(_desktopController.IsImportActive);
+            Invoker.Current.InvokeDispatch(() =>
+                Commands.SaveOriginalPdf.Enabled = ImageList.Images.Any() && !_desktopController.IsImportActive);
+        };
         _listView.Selection = ImageList.Selection;
         _listView.ItemClicked += ListViewItemClicked;
         _listView.Drop += ListViewDrop;
@@ -398,8 +402,11 @@ public abstract class DesktopForm : EtoFormBase
                 .Append(Commands.SaveAllPdf)
                 .Append(Commands.SaveSelectedPdf)
                 .Append(Commands.SaveSeparatePdfs)
+                .Append(Commands.SaveOriginalPdf)
                 .Separator()
                 .Append(Commands.PdfSettings));
+        if (ShowButton(ToolbarButtons.SaveOriginalPdf))
+            CreateToolbarButton(Commands.SaveOriginalPdf);
         if (ShowButton(ToolbarButtons.SaveSeparatePdfs))
             CreateToolbarButton(Commands.SaveSeparatePdfs);
         if (ShowButton(ToolbarButtons.SaveImages))
@@ -658,6 +665,7 @@ public abstract class DesktopForm : EtoFormBase
         // potentially stale selection.
         Commands.ExtractSelected.Enabled =
             ImageList.Selection.Any(image => ImageList.Images.Contains(image));
+        Commands.SaveOriginalPdf.Enabled = ImageList.Images.Any() && !_desktopController.IsImportActive;
         Commands.SavePdf.Enabled = Commands.SaveImages.Enabled = Commands.ClearAll.Enabled =
             Commands.ReorderMenu.Enabled =
                 Commands.EmailPdf.Enabled = Commands.Print.Enabled = ImageList.Images.Any();

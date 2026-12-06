@@ -108,6 +108,7 @@ public class ImageListActions
 
     public async Task Redo() => await _imageList.Redo();
 
+    public Task SaveOriginalPdf() => _exportController.SaveOriginalPdf(_notify);
     public Task SaveAllAsPdf() => _exportController.SavePdf(_imageList.Images, _notify);
     public Task SaveSeparatePdfs(bool extract) =>
         _exportController.SaveSeparatePdfs(SelectedImages.Where(_imageList.Images.Contains).ToList(), _notify, extract);

@@ -357,7 +357,8 @@ public class DesktopController
     public void ImportFiles(ICollection<string> files, bool background = false, bool fromDrop = false)
     {
         var op = _operationFactory.Create<ImportOperation>();
-        Interlocked.Increment(ref _activeFileImports);
+        int activeImports = Interlocked.Increment(ref _activeFileImports);
+        var fileCompleted = _imageList.BeginFileImport(files, activeImports > 1);
         ImportActivityChanged?.Invoke(this, EventArgs.Empty);
         op.Finished += (_, _) =>
         {
@@ -365,7 +366,7 @@ public class DesktopController
             ImportActivityChanged?.Invoke(this, EventArgs.Empty);
         };
         if (op.Start(OrderFiles(files), WithAutoRecognize(_desktopImagesController.ReceiveScannedImage(), op),
-                new ImportParams { ThumbnailSize = _thumbnailController.RenderSize }))
+                new ImportParams { ThumbnailSize = _thumbnailController.RenderSize }, fileCompleted))
         {
             if (background)
             {

@@ -757,4 +757,13 @@
   <data name="profile_duplex_32" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>Icons\profile_duplex_32.png;System.Byte[], mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </data>
+  <data name="save_original_pdf_16" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>Icons\save_original_pdf_16.png;System.Byte[], mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </data>
+  <data name="save_original_pdf_32" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>Icons\save_original_pdf_32.png;System.Byte[], mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </data>
+  <data name="save_original_pdf_64" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>Icons\save_original_pdf_64.png;System.Byte[], mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </data>
 </root>

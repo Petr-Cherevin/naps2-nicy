@@ -39,27 +39,27 @@ internal class SavePdfOperation : OperationBase
     /// <param name="saveParams">How files are named and existing files are handled.</param>
     public bool Start(string fileName, ICollection<ProcessedImage> images, PdfSettings pdfSettings,
         OcrParams ocrParams, EmailMessage? emailMessage = null, SaveParams? saveParams = null,
-        PdfOcrScope ocrScope = PdfOcrScope.PagesWithoutText)
+        PdfOcrScope ocrScope = PdfOcrScope.PagesWithoutText, bool literalSinglePdf = false)
     {
         ProgressTitle = emailMessage != null ? MiscResources.EmailPdfProgress : MiscResources.SavePdfProgress;
         saveParams ??= new SaveParams();
 
-        var subFileName = _nameManager.Get(fileName, NameContext.FromSaveParams(saveParams));
-        if (Directory.Exists(subFileName))
+        var subFileName = literalSinglePdf ? fileName : _nameManager.Get(fileName, NameContext.FromSaveParams(saveParams));
+        if (!literalSinglePdf && Directory.Exists(subFileName))
         {
             // Not supposed to be a directory, but ok...
             fileName = Path.Combine(subFileName, "$(n).pdf");
         }
-        var imagesByFile = pdfSettings.SinglePagePdfs
+        var imagesByFile = !literalSinglePdf && pdfSettings.SinglePagePdfs
             ? images.Select(x => new[] { x }).ToArray()
             : new[] { images.ToArray() };
         saveParams = saveParams with { BatchCount = Math.Max(saveParams.BatchCount ?? 1, imagesByFile.Length) };
         var context = NameContext.FromSaveParams(saveParams);
 
-        var reservations = Enumerable.Range(0, imagesByFile.Length)
+        var reservations = Enumerable.Range(0, literalSinglePdf ? 0 : imagesByFile.Length)
             .Select(i => _nameManager.Reserve(fileName, context with { BatchIndex = (context.BatchIndex ?? 0) + i }))
             .ToDisposableList();
-        var fileNames = reservations.Select(x => x.Name).ToArray();
+        var fileNames = literalSinglePdf ? new[] { fileName } : reservations.Select(x => x.Name).ToArray();
 
         Status = new OperationStatus
         {

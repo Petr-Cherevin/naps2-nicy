@@ -39,6 +39,31 @@ public class UiImageList
     //    only a few images.
     public bool HasUnsavedChanges => _savedState != CurrentState || Images.Any(x => x.HasUnsavedChanges);
 
+    // A document association survives page edits and newly scanned pages. Opening another PDF
+    // invalidates it until the user explicitly chooses a destination again.
+    public string? OriginalPdfPath { get; internal set; }
+    internal int DocumentGeneration { get; private set; }
+
+    internal Action<string>? BeginFileImport(ICollection<string> files, bool concurrent)
+    {
+        if (!files.Any(path => string.Equals(Path.GetExtension(path), ".pdf", StringComparison.OrdinalIgnoreCase)))
+            return null;
+        lock (this)
+        {
+            OriginalPdfPath = null;
+            int generation = ++DocumentGeneration;
+            if (concurrent || files.Count != 1 || !Images.IsEmpty) return null;
+            return path =>
+            {
+                lock (this)
+                {
+                    if (generation == DocumentGeneration)
+                        OriginalPdfPath = Path.GetFullPath(path);
+                }
+            };
+        }
+    }
+
     public bool CanUndo => _undoStack.CanUndo;
 
     public bool CanRedo => _undoStack.CanRedo;
@@ -126,6 +151,11 @@ public class UiImageList
                 mutation.Apply(mutableImages, ref currentSelection);
             }
             Images = mutableImages.ToImmutableList();
+            if (Images.IsEmpty && before.Count != 0)
+            {
+                OriginalPdfPath = null;
+                DocumentGeneration++;
+            }
             var after = Images.ToList();
             var afterTransforms = after.Select(img => img.TransformState).ToList();
             var afterMetadata = after.Select(img => img.Metadata).ToList();

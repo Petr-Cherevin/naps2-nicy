@@ -167,6 +167,7 @@ public static class InternalDefaults
                 Ocr = "Mod+Alt+O",
                 Import = "Mod+O",
                 SavePDF = "",
+                SaveOriginalPdf = "Mod+Alt+S",
                 SavePDFAll = "Mod+S",
                 SavePDFSelected = "Mod+Shift+S",
                 PDFSettings = "Mod+Alt+P",

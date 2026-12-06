@@ -153,6 +153,14 @@ public class DesktopCommands
             Text = UiStrings.SavePdf,
             IconName = "file_extension_pdf"
         };
+        SaveOriginalPdf = new ActionCommand(async () =>
+        {
+            if (!desktopController.IsImportActive)
+                await imageListActions.SaveOriginalPdf();
+        })
+        {
+            MenuText = SaveOriginalLabel, ToolBarText = UiStrings.Save, IconName = "save_original_pdf"
+        };
         SaveAllPdf = new ActionCommand(imageListActions.SaveAllAsPdf)
         {
             Text = UiStrings.SaveAllAsPdf
@@ -507,6 +515,8 @@ public class DesktopCommands
     public ActionCommand SaveAll { get; set; }
     public ActionCommand SaveSelected { get; set; }
     public ActionCommand SavePdf { get; set; }
+    internal static string SaveOriginalLabel => ExternalNameForm.LabelFor("Сохранить в исходный PDF", "Save to original PDF");
+    public ActionCommand SaveOriginalPdf { get; }
     public ActionCommand SaveAllPdf { get; set; }
     public ActionCommand SaveSelectedPdf { get; set; }
     public ActionCommand PdfSettings { get; set; }

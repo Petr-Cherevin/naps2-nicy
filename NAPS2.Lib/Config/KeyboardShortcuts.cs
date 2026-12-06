@@ -24,6 +24,7 @@ public class KeyboardShortcuts
     public string? Import { get; set; }
 
     public string? SavePDF { get; set; }
+    public string? SaveOriginalPdf { get; set; }
     public string? SavePDFAll { get; set; }
     public string? SavePDFSelected { get; set; }
     public string? PDFSettings { get; set; }

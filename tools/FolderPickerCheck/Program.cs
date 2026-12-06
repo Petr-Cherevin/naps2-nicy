@@ -26,7 +26,7 @@ internal static class Program
         EtoPlatform.Current = new WinFormsEtoPlatform();
         EtoPlatform.Current.ColorScheme.Config = NAPS2.Config.Naps2Config.Stub();
         using var application = EtoPlatform.Current.CreateApplication();
-        foreach (var key in new[] { "profile_simplex", "profile_duplex" })
+        foreach (var key in new[] { "profile_simplex", "profile_duplex", "save_original_pdf" })
         {
             foreach (var scale in new[] { 1, 2 })
             {

@@ -72,6 +72,7 @@ internal class ToolbarSettingsPanel : SettingsPanel
             yield return (ToolbarButtons.Recognize, UiStrings.Recognize);
         yield return (ToolbarButtons.Import, UiStrings.Import);
         yield return (ToolbarButtons.SavePdf, UiStrings.SavePdf);
+        yield return (ToolbarButtons.SaveOriginalPdf, DesktopCommands.SaveOriginalLabel);
         if (!EtoPlatform.Current.IsMac)
             yield return (ToolbarButtons.SaveSeparatePdfs, DesktopCommands.SaveSeparateLabel);
         yield return (ToolbarButtons.SaveImages, UiStrings.SaveImages);

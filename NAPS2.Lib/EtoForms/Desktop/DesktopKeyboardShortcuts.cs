@@ -100,6 +100,11 @@ public class DesktopKeyboardShortcuts
             _ksm.Assign(ks.SavePDFAll, commands.SaveAllPdf);
             _ksm.Assign(ks.SavePDFSelected, commands.SaveSelectedPdf);
         }
+        commands.SaveOriginalPdf.Shortcut = Keys.None;
+        _ksm.Assign(ks.SaveOriginalPdf, commands.SaveOriginalPdf);
+        var shortcut = _ksm.Stringify(commands.SaveOriginalPdf.Shortcut)?.Replace(" + ", "+");
+        commands.SaveOriginalPdf.ToolTip = shortcut == null ? DesktopCommands.SaveOriginalLabel
+            : $"{DesktopCommands.SaveOriginalLabel} ({shortcut})";
         _ksm.Assign(ks.PDFSettings, commands.PdfSettings);
         _ksm.Assign(ks.ImageSettings, commands.ImageSettings);
         _ksm.Assign(ks.ScanDefault, commands.Scan);

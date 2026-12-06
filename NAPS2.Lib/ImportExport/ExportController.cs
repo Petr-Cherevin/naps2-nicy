@@ -29,6 +29,62 @@ public class ExportController : IExportController
         _nameManager = nameManager;
     }
 
+    private bool _savingOriginal;
+
+    public async Task<bool> SaveOriginalPdf(ISaveNotify notify)
+    {
+        if (_savingOriginal || _imageList.Images.IsEmpty) return false;
+        _savingOriginal = true;
+        string? temp = null;
+        try
+        {
+            UiImageList.StateToken state;
+            int generation;
+            string? path;
+            DisposableList<ProcessedImage> snapshots;
+            lock (_imageList)
+            {
+                state = _imageList.CurrentState;
+                generation = _imageList.DocumentGeneration;
+                path = _imageList.OriginalPdfPath;
+                snapshots = GetSnapshots(_imageList.Images);
+            }
+            using var pages = snapshots;
+            if (path == null && !_dialogHelper.PromptToSavePdf(null, out path)) return false;
+            path = Path.GetFullPath(path!);
+            temp = Path.Combine(Path.GetDirectoryName(path)!, $".naps2-{Guid.NewGuid():N}.pdf");
+            var result = await RunSavePdfOperation(temp, pages, literalSinglePdf: true);
+            lock (_imageList)
+            {
+                if (!result.Success || generation != _imageList.DocumentGeneration) return false;
+                File.Move(temp, path, overwrite: true);
+                _imageList.MarkSaved(state, pages);
+                _imageList.OriginalPdfPath = path;
+            }
+            notify.PdfSaved(path);
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+        catch (Exception ex)
+        {
+            Log.ErrorException(MiscResources.ErrorSaving, ex);
+            Eto.Forms.MessageBox.Show(ex.Message);
+            return false;
+        }
+        finally
+        {
+            _savingOriginal = false;
+            if (temp != null)
+            {
+                try { File.Delete(temp); }
+                catch (Exception ex) { Log.ErrorException("Temporary PDF cleanup failed", ex); }
+            }
+        }
+    }
+
     public async Task<bool> SavePdf(ICollection<UiImage> uiImages, ISaveNotify notify)
     {
         using var images = GetSnapshots(uiImages);
@@ -454,14 +510,15 @@ public class ExportController : IExportController
     }
 
     private async Task<(bool Success, string? FirstFileSaved)> RunSavePdfOperation(string filename,
-        IList<ProcessedImage> images, EmailMessage? emailMessage = null, SaveParams? saveParams = null)
+        IList<ProcessedImage> images, EmailMessage? emailMessage = null, SaveParams? saveParams = null,
+        bool literalSinglePdf = false)
     {
         var op = _operationFactory.Create<SavePdfOperation>();
 
         // If automatic OCR is off, we still pass the OCR params so that pages the user has explicitly run OCR for get
         // their text, but the scope prevents OCR from being run for anything else
         if (op.Start(filename, images, _config.Get(c => c.PdfSettings), _config.ManualOcrParams(), emailMessage,
-                saveParams, _config.DesktopPdfOcrScope()))
+                saveParams, _config.DesktopPdfOcrScope(), literalSinglePdf))
         {
             _operationProgress.ShowProgress(op);
         }

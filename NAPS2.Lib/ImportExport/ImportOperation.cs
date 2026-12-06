@@ -13,7 +13,8 @@ public class ImportOperation : OperationBase
         AllowBackground = true;
     }
 
-    public bool Start(List<string> filesToImport, Action<ProcessedImage> imageCallback, ImportParams importParams)
+    public bool Start(List<string> filesToImport, Action<ProcessedImage> imageCallback, ImportParams importParams,
+        Action<string>? fileCompleted = null)
     {
         bool oneFile = filesToImport.Count == 1;
         Status = new OperationStatus
@@ -32,10 +33,14 @@ public class ImportOperation : OperationBase
                         Status.StatusText = string.Format(MiscResources.ImportingFormat, Path.GetFileName(fileName));
                         InvokeStatusChanged();
                         var images = _fileImporter.Import(fileName, importParams, oneFile ? ProgressHandler : CancelToken);
+                        bool receivedPages = false;
                         await foreach (var image in images)
                         {
                             imageCallback(image);
+                            receivedPages = true;
                         }
+                        if (receivedPages && !CancelToken.IsCancellationRequested)
+                            fileCompleted?.Invoke(fileName);
                     }
                     catch (Exception ex)
                     {

@@ -31,5 +31,6 @@ public enum ToolbarButtons
     Extract = 1 << 24,
     SaveSeparatePdfs = 1 << 25,
     ExtractSeparatePdfs = 1 << 26,
-    ExtractPair = 1 << 27
+    ExtractPair = 1 << 27,
+    SaveOriginalPdf = 1 << 28
 }

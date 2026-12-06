@@ -60,6 +60,34 @@ public class ExportControllerTests : ContextualTests
         });
     }
 
+    [Fact]
+    public async Task OriginalPdf_AppendScanAndOverwriteOpenedDocument()
+    {
+        var path = P("opened.pdf");
+        SetDialogPath(path);
+        Assert.True(await _controller.SavePdf(CreateUiImages(ImageResources.dog), _notify));
+        var receive = new NAPS2.EtoForms.Desktop.DesktopImagesController(_imageList).ReceiveScannedImage();
+        var import = new ImportOperation(new FileImporter(ScanningContext));
+        import.Start([path], receive, new ImportParams(), _imageList.BeginFileImport([path], false));
+        Assert.True(await import.Success);
+        Assert.Equal(path, _imageList.OriginalPdfPath);
+        _dialogHelper.ClearReceivedCalls();
+        _config.Run.Set(c => c.PdfSettings.SinglePagePdfs, true);
+        _imageList.Mutate(new ListMutation<UiImage>.Append(CreateUiImages(ImageResources.dog_gray).Single()));
+        Assert.True(await _controller.SaveOriginalPdf(_notify));
+        _dialogHelper.DidNotReceiveWithAnyArgs().PromptToSavePdf(default, out _);
+        PdfAsserts.AssertImages(path, ImageResources.dog, ImageResources.dog_gray);
+        Assert.False(_imageList.HasUnsavedChanges);
+
+        Assert.Null(_imageList.BeginFileImport([P("another.pdf")], false));
+        Assert.Null(_imageList.OriginalPdfPath);
+        var combined = P("combined_$(n).pdf");
+        SetDialogPath(combined);
+        Assert.True(await _controller.SaveOriginalPdf(_notify));
+        Assert.Equal(combined, _imageList.OriginalPdfPath);
+        PdfAsserts.AssertImages(combined, ImageResources.dog, ImageResources.dog_gray);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

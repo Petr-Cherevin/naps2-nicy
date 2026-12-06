@@ -33,6 +33,7 @@ internal class KeyboardShortcutsPanel : SettingsPanel
         new(UiStrings.Import, c => c.KeyboardShortcuts.Import),
         Shortcut.Separator,
         new(UiStrings.SaveAllAsPdf, c => c.KeyboardShortcuts.SavePDFAll),
+        new(DesktopCommands.SaveOriginalLabel, c => c.KeyboardShortcuts.SaveOriginalPdf),
         new(UiStrings.SaveSelectedAsPdf, c => c.KeyboardShortcuts.SavePDFSelected),
         new(UiStrings.PdfSettings, c => c.KeyboardShortcuts.PDFSettings),
         Shortcut.Separator,
