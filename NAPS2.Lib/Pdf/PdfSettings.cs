@@ -20,7 +20,7 @@ public record PdfSettings
     public bool ExternalNameEnabled { get; set; }
     public string? ExternalProgram { get; set; }
     public string? ExternalArguments { get; set; }
-    public string? ExternalInput { get; set; }
+    public string? ExternalInput { get; set; } = "qr";
 
     public bool SkipSavePrompt { get; set; }
 

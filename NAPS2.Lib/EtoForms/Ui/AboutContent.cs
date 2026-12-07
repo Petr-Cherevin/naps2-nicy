@@ -70,9 +70,12 @@ internal class AboutContent
                 GetUpdateWidget(),
                 C.TextSpace(),
                 C.NoWrap(string.Format(UiStrings.CopyrightFormat, AssemblyHelper.COPYRIGHT_YEARS)),
-                _config.AppLocked.Has(c => c.EnableDebugLogging)
-                    ? C.None()
-                    : new[] { C.Spacer(), _enableDebugLogging.Padding(left: 4) }.Expand(),
+                C.Spacer(),
+                L.Row(
+                    _config.AppLocked.Has(c => c.EnableDebugLogging) ? C.None() : _enableDebugLogging.Padding(left: 4),
+                    C.Link(ExternalNameForm.LabelFor("Открыть папку с журналом", "Open log folder"),
+                        () => ProcessHelper.OpenFolder(Paths.AppData)).Padding(left: 6)
+                ),
                 C.TextSpace(),
                 L.Row(
                     L.Column(

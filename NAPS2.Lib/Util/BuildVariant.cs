@@ -7,7 +7,7 @@ public static class BuildVariant
 {
     public const string Name = "Nicy";
 
-    public const string ReleaseNumber = "0020";
+    public const string ReleaseNumber = "0020-1";
 
     private const string BaseName = "NAPS2";
 

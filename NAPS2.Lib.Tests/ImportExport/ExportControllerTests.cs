@@ -114,6 +114,31 @@ public class ExportControllerTests : ContextualTests
         PdfAsserts.AssertImages(files.Single(path => !path.EndsWith("-qr.pdf")), ImageResources.dog);
     }
 
+    [Theory]
+    [InlineData(true, "page-count", null, "1")]
+    [InlineData(true, "document", "document.pdf", "document.pdf")]
+    [InlineData(true, "document", null, null)]
+    [InlineData(true, null, null, null)]
+    [InlineData(true, "unknown", null, null)]
+    [InlineData(false, "qr", null, null)]
+    public async Task NonQrNamingNeverRendersPages(bool enabled, string mode, string document, string expected)
+    {
+        bool windows = OperatingSystem.IsWindows();
+        var settings = new PdfSettings
+        {
+            ExternalNameEnabled = enabled,
+            ExternalInput = mode,
+            ExternalProgram = windows ? Path.Combine(Environment.SystemDirectory, "findstr.exe") : "/bin/cat",
+            ExternalArguments = windows ? "^" : ""
+        };
+        // A placeholder page can be counted, but cannot be rendered for QR.
+        var diagnostics = new List<string>();
+        var names = await ExternalPdfName.GetNames(settings, [null!], document, diagnostics.Add);
+        Assert.Empty(diagnostics);
+        if (expected == null) Assert.Empty(names);
+        else Assert.Equal(expected, Assert.Single(names));
+    }
+
     private UiImage MakeQrPage(string value)
     {
         const int size = 160;

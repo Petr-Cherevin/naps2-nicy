@@ -33,7 +33,7 @@ internal static class BarcodeDetector
         return new Barcode(true, result != null, result?.Text);
     }
     
-    internal static IEnumerable<string> ReadNamingQrCodes(IMemoryImage image)
+    internal static IEnumerable<string> ReadNamingQrCodes(IMemoryImage image, Action<string>? report = null)
     {
         var reader = new BarcodeReaderGeneric
         {
@@ -42,10 +42,20 @@ internal static class BarcodeDetector
         var source = new MemoryImageLuminanceSource(image);
         var results = reader.DecodeMultiple(source);
         if (results is { Length: > 0 })
+        {
+            report?.Invoke("QR: вся страница, масштаб 100%");
             return results.Select(r => r.Text).Distinct().ToArray();
+        }
+
+        var regions = NamingQrRegions.Read(source, reader, report);
+        if (regions.Length > 0) return regions;
 
         var localized = NamingQrRetry.Read(source, reader);
-        if (localized.Length > 0) return localized;
+        if (localized.Length > 0)
+        {
+            report?.Invoke("QR: поиск по угловым меткам");
+            return localized;
+        }
 
         // A small printed code near the lower-right corner may need a binary,
         // enlarged image. Keep the rendered page and its PDF content untouched.
@@ -62,7 +72,9 @@ internal static class BarcodeDetector
             }
         }
         var enlarged = new RGBLuminanceSource(pixels, width * 2, height * 2, RGBLuminanceSource.BitmapFormat.Gray8);
-        return reader.DecodeMultiple(enlarged)?.Select(r => r.Text).Distinct().ToArray() ?? [];
+        var cornerResults = reader.DecodeMultiple(enlarged);
+        if (cornerResults is { Length: > 0 }) report?.Invoke("QR: правый нижний угол, масштаб 200%");
+        return cornerResults?.Select(r => r.Text).Distinct().ToArray() ?? [];
     }
 
     private class MemoryImageLuminanceSource : LuminanceSource

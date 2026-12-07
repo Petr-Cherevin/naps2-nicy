@@ -19,10 +19,14 @@ internal static class ExternalPdfName
         if (!settings.ExternalNameEnabled) return names;
         try
         {
-            var inputs = document != null ? new[] { document } : settings.ExternalInput == "page-count"
-                ? new[] { pages.Count.ToString(CultureInfo.InvariantCulture) }
-                : await Task.Run(() => ReadCodes(pages));
-            bool qr = document == null && settings.ExternalInput != "page-count";
+            bool qr = settings.ExternalInput == "qr";
+            string[] inputs = settings.ExternalInput switch
+            {
+                "page-count" => [pages.Count.ToString(CultureInfo.InvariantCulture)],
+                "document" when document != null => [document],
+                "qr" => await Task.Run(() => ReadCodes(pages, report)),
+                _ => []
+            };
             if (qr && inputs.Length == 0) report?.Invoke("QR не найден");
             foreach (var input in inputs)
             {
@@ -46,13 +50,13 @@ internal static class ExternalPdfName
         return names;
     }
 
-    private static string[] ReadCodes(IEnumerable<ProcessedImage> pages)
+    private static string[] ReadCodes(IEnumerable<ProcessedImage> pages, Action<string>? report)
     {
         var values = new HashSet<string>(StringComparer.Ordinal);
         foreach (var page in pages)
         {
             using var rendered = page.Render();
-            values.UnionWith(BarcodeDetector.ReadNamingQrCodes(rendered));
+            values.UnionWith(BarcodeDetector.ReadNamingQrCodes(rendered, report));
         }
         return values.ToArray();
     }

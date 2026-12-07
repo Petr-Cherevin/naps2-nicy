@@ -20,7 +20,7 @@ internal sealed class ExternalNameForm : EtoDialogBase
         _input.Items.Add(LabelFor("Значение QR-кода", "QR code value"));
         _input.Items.Add(LabelFor("Количество сохраняемых страниц", "Number of pages being saved"));
         _input.Items.Add(LabelFor("Сохраняемый документ", "Document being saved"));
-        _input.SelectedIndex = input switch { "page-count" => 1, "document" => 2, _ => 0 };
+        _input.SelectedIndex = input switch { "page-count" => 1, "document" => 2, "qr" => 0, _ => -1 };
     }
 
     public bool Accepted { get; private set; }
@@ -55,6 +55,11 @@ internal sealed class ExternalNameForm : EtoDialogBase
         if (!Path.IsPathFullyQualified(ProgramPath) || !File.Exists(ProgramPath))
         {
             MessageBox.Show(this, LabelFor("Выберите файл программы.", "Select a program file."));
+            return false;
+        }
+        if (_input.SelectedIndex < 0)
+        {
+            MessageBox.Show(this, LabelFor("Выберите данные для передачи.", "Select the input to send."));
             return false;
         }
         return Accepted = true;
