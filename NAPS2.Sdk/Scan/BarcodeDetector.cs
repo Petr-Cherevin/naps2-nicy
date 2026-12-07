@@ -44,6 +44,9 @@ internal static class BarcodeDetector
         if (results is { Length: > 0 })
             return results.Select(r => r.Text).Distinct().ToArray();
 
+        var localized = NamingQrRetry.Read(source, reader);
+        if (localized.Length > 0) return localized;
+
         // A small printed code near the lower-right corner may need a binary,
         // enlarged image. Keep the rendered page and its PDF content untouched.
         int left = image.Width * 2 / 3, top = image.Height * 3 / 4;

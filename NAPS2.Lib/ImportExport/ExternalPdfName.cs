@@ -12,7 +12,8 @@ internal static class ExternalPdfName
 {
     internal const string Token = "$(external)";
 
-    internal static async Task<List<string>> GetNames(PdfSettings settings, IList<ProcessedImage> pages, string? document)
+    internal static async Task<List<string>> GetNames(PdfSettings settings, IList<ProcessedImage> pages, string? document,
+        Action<string>? report = null)
     {
         var names = new List<string>();
         if (!settings.ExternalNameEnabled) return names;
@@ -21,17 +22,23 @@ internal static class ExternalPdfName
             var inputs = document != null ? new[] { document } : settings.ExternalInput == "page-count"
                 ? new[] { pages.Count.ToString(CultureInfo.InvariantCulture) }
                 : await Task.Run(() => ReadCodes(pages));
+            bool qr = document == null && settings.ExternalInput != "page-count";
+            if (qr && inputs.Length == 0) report?.Invoke("QR не найден");
             foreach (var input in inputs)
             {
                 if (!Path.IsPathFullyQualified(settings.ExternalProgram ?? "") || !File.Exists(settings.ExternalProgram))
                     throw new FileNotFoundException(settings.ExternalProgram);
                 var name = await Run(settings, input);
+                if (qr) report?.Invoke(name == null
+                    ? "QR найден, обработчик вернул пустое имя"
+                    : "QR найден, обработчик вернул имя");
                 if (name != null && !names.Contains(name, StringComparer.OrdinalIgnoreCase))
                     names.Add(name);
             }
         }
         catch (Exception ex)
         {
+            report?.Invoke("Ошибка при получении имени");
             Log.ErrorException("External PDF naming failed", ex);
             Eto.Forms.MessageBox.Show(ex.Message);
             return new List<string> { "ОШИБКА!" };

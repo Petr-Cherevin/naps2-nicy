@@ -91,6 +91,46 @@ public class ExportControllerTests : ContextualTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task SeparatePdfs_ContinuesQrNamingAfterMissingCode(bool extract)
+    {
+        var folder = P("qr-batch");
+        _config.Run.Set(c => c.PdfSettings.DefaultFileName, Path.Combine(folder, "fallback.pdf"));
+        _config.Run.Set(c => c.PdfSettings.SkipSavePrompt, true);
+        _config.Run.Set(c => c.PdfSettings.ExternalNameEnabled, true);
+        _config.Run.Set(c => c.PdfSettings.ExternalInput, "qr");
+        // Both handlers echo the synthetic QR value supplied on stdin.
+        bool windows = OperatingSystem.IsWindows();
+        _config.Run.Set(c => c.PdfSettings.ExternalProgram,
+            windows ? Path.Combine(Environment.SystemDirectory, "findstr.exe") : "/bin/cat");
+        _config.Run.Set(c => c.PdfSettings.ExternalArguments, windows ? "^" : "");
+        var pages = new[] { MakeQrPage("first-qr"), CreateUiImages(ImageResources.dog).Single(), MakeQrPage("last-qr") };
+        foreach (var page in pages) _imageList.Mutate(new ListMutation<UiImage>.Append(page));
+
+        Assert.True(await _controller.SaveSeparatePdfs(pages, _notify, extract));
+        var files = Directory.GetFiles(folder, "*.pdf");
+        Assert.Equal(3, files.Length);
+        Assert.Contains(Path.Combine(folder, "first-qr.pdf"), files);
+        Assert.Contains(Path.Combine(folder, "last-qr.pdf"), files);
+        PdfAsserts.AssertImages(files.Single(path => !path.EndsWith("-qr.pdf")), ImageResources.dog);
+    }
+
+    private UiImage MakeQrPage(string value)
+    {
+        const int size = 160;
+        var bits = new ZXing.QrCode.QRCodeWriter().encode(value, ZXing.BarcodeFormat.QR_CODE, size, size);
+        var gray = new byte[size * size];
+        for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++)
+            gray[y * size + x] = bits[x, y] ? (byte)0 : (byte)255;
+        var image = ImageContext.Create(size, size, ImagePixelFormat.RGB24);
+        new NAPS2.Images.Bitwise.CopyBitwiseImageOp().Perform(gray,
+            new PixelInfo(size, size, SubPixelType.Gray), image);
+        return new UiImage(ScanningContext.CreateProcessedImage(image));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task SeparatePdfs_ChoosesFolderOnceAndKeepsExistingFiles(bool automatic)
     {
         var folder = P("batch");
