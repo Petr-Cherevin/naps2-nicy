@@ -18,18 +18,53 @@ internal static class NamingQrRetry
         var names = new HashSet<string>(StringComparer.Ordinal);
         foreach (var pattern in patterns)
         {
+            string? text = null;
             foreach (var scale in new[] { 1.0, 1.5, 2.0 })
             {
                 var crop = CropAroundFinders(source, pattern, scale);
                 if (crop == null) continue;
-                if (reader.Decode(crop)?.Text is { } text)
-                {
-                    names.Add(text);
-                    break;
-                }
+                text = reader.Decode(crop)?.Text;
+                if (text != null) break;
             }
+            text ??= SamplePrintedGrid(bits, pattern, reader.Options);
+            if (text != null) names.Add(text);
         }
         return names.ToArray();
+    }
+
+    // On flat printed pages the three finders also locate the module centers.
+    // Thick ink can bias the estimated pitch. Check adjacent valid QR versions
+    // and let the QR decoder validate the sampled data and its error correction.
+    private static string? SamplePrintedGrid(BitMatrix bits, FinderPatternInfo pattern, DecodingOptions options)
+    {
+        var tl = pattern.TopLeft;
+        var tr = pattern.TopRight;
+        var bl = pattern.BottomLeft;
+        double pitch = (tl.EstimatedModuleSize + tr.EstimatedModuleSize + bl.EstimatedModuleSize) / 3;
+        double span = (ResultPoint.distance(tl, tr) + ResultPoint.distance(tl, bl)) / 2;
+        int version = (int)Math.Round((span / pitch + 7 - 17) / 4);
+        var decoder = new Decoder();
+        foreach (var offset in new[] { 0, 1, -1, 2, -2 })
+        {
+            int candidate = version + offset;
+            if (candidate is < 1 or > 40) continue;
+            int size = 17 + 4 * candidate;
+            var grid = new BitMatrix(size);
+            for (int y = 0; y < size; y++)
+            {
+                double v = (y - 3.0) / (size - 7);
+                for (int x = 0; x < size; x++)
+                {
+                    double u = (x - 3.0) / (size - 7);
+                    int sx = (int)(tl.X + u * (tr.X - tl.X) + v * (bl.X - tl.X));
+                    int sy = (int)(tl.Y + u * (tr.Y - tl.Y) + v * (bl.Y - tl.Y));
+                    if (sx >= 0 && sx < bits.Width && sy >= 0 && sy < bits.Height)
+                        grid[x, y] = bits[sx, sy];
+                }
+            }
+            if (decoder.decode(grid, options.Hints)?.Text is { } text) return text;
+        }
+        return null;
     }
 
     private static LuminanceSource? CropAroundFinders(LuminanceSource source, FinderPatternInfo pattern, double scale)
