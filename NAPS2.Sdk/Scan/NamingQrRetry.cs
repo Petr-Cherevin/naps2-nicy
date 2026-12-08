@@ -7,7 +7,7 @@ namespace NAPS2.Scan;
 
 internal static class NamingQrRetry
 {
-    internal static string[] Read(LuminanceSource source, BarcodeReaderGeneric reader)
+    internal static string[] Read(LuminanceSource source, BarcodeReaderGeneric reader, Action<string>? report = null)
     {
         var bits = new HybridBinarizer(source).BlackMatrix;
         if (bits == null) return [];
@@ -24,9 +24,17 @@ internal static class NamingQrRetry
                 var crop = CropAroundFinders(source, pattern, scale);
                 if (crop == null) continue;
                 text = reader.Decode(crop)?.Text;
-                if (text != null) break;
+                if (text != null)
+                {
+                    report?.Invoke($"QR: по угловым меткам, масштаб {scale * 100:0}%");
+                    break;
+                }
             }
-            text ??= SamplePrintedGrid(bits, pattern, reader.Options);
+            if (text == null)
+            {
+                text = SamplePrintedGrid(bits, pattern, reader.Options);
+                if (text != null) report?.Invoke("QR: чтение по сетке угловых меток");
+            }
             if (text != null) names.Add(text);
         }
         return names.ToArray();

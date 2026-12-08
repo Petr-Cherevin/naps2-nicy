@@ -29,6 +29,8 @@ public class ExportController : IExportController
         _nameManager = nameManager;
     }
 
+    internal Action<string> WriteNamingLog { get; init; } = Log.Info;
+
     private bool _savingOriginal;
 
     public async Task<bool> SaveOriginalPdf(ISaveNotify notify)
@@ -140,7 +142,7 @@ public class ExportController : IExportController
     }
 
     private async Task<string?> PdfName(IList<ProcessedImage> pages, ICollection<UiImage> selection, bool extract, string? document = null,
-        Action<string>? report = null)
+        string? batchPage = null)
     {
         var settings = _config.Get(c => c.PdfSettings);
         var template = settings.DefaultFileName;
@@ -148,7 +150,9 @@ public class ExportController : IExportController
         var fallback = hasToken ? Path.Combine(Path.GetDirectoryName(template!) ?? "", UiStrings.ScanFileName + ".pdf") : template;
         if (extract) fallback = GetExtractDefaultPath(selection, fallback);
         if (!settings.ExternalNameEnabled || pages.Count == 0) return fallback;
-        var candidates = await ExternalPdfName.GetNames(settings, pages, document, report);
+        void Report(string message) => WriteNamingLog(batchPage == null ? message : $"{batchPage} — {message}");
+        var candidates = await ExternalPdfName.GetNames(settings, pages, document,
+            settings.ExternalInput == "qr" ? Report : null);
         if (candidates.Count == 0) return fallback;
         int index = 0;
         if (candidates.Count > 1)
@@ -195,16 +199,16 @@ public class ExportController : IExportController
             {
                 ProcessedImage[] page = [snapshots[i]];
                 if (!(await RunSavePdfOperation(temp, page)).Success) return false;
-                var details = new List<string>();
+                string batchPage = $"Страница {i + 1} из {selection.Count}";
                 var suggested = await PdfName(page, [selection[i]], extract, UseDocumentInput() ? temp : null,
-                    details.Add);
+                    batchPage);
                 var leaf = Path.GetFileName(suggested);
                 if (string.IsNullOrWhiteSpace(leaf)) leaf = UiStrings.ScanFileName;
                 if (!leaf.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)) leaf += ".pdf";
                 using var name = _nameManager.Reserve(Path.Combine(folder!, leaf), context);
                 File.Move(temp, name.Name);
-                if (details.Count > 0)
-                    Log.Info($"Страница {i + 1} из {selection.Count} — {string.Join(", ", details)}. Сохранено: {Path.GetFileName(name.Name)}");
+                if (settings.ExternalNameEnabled && settings.ExternalInput == "qr")
+                    WriteNamingLog($"{batchPage} — Сохранено: {Path.GetFileName(name.Name)}");
                 firstFile ??= name.Name;
                 written++;
             }

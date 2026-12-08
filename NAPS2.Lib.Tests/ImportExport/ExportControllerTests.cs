@@ -20,6 +20,7 @@ public class ExportControllerTests : ContextualTests
     private readonly Naps2Config _config;
     private readonly UiImageList _imageList = new();
     private readonly ExportController _controller;
+    private readonly List<string> _namingLog = [];
     private IEmailProviderFactory? _emailProviderFactory;
 
     public ExportControllerTests()
@@ -38,7 +39,7 @@ public class ExportControllerTests : ContextualTests
             new SaveImagesOperation(_overwritePrompt, ImageContext, nameManager));
 
         _controller = new ExportController(_dialogHelper, operationFactory, Substitute.For<IFormFactory>(),
-            Substitute.For<OperationProgress>(), _config, _imageList, nameManager);
+            Substitute.For<OperationProgress>(), _config, _imageList, nameManager) { WriteNamingLog = _namingLog.Add };
     }
 
     private static string Year => DateTime.Now.ToString("yyyy");
@@ -137,6 +138,39 @@ public class ExportControllerTests : ContextualTests
         Assert.Empty(diagnostics);
         if (expected == null) Assert.Empty(names);
         else Assert.Equal(expected, Assert.Single(names));
+    }
+
+    [Theory]
+    [InlineData(false, "found")]
+    [InlineData(true, "found")]
+    [InlineData(false, "missing")]
+    [InlineData(false, "empty")]
+    public async Task QrDiagnosticsPrecedeCancelledSaveDialog(bool extract, string outcome)
+    {
+        bool windows = OperatingSystem.IsWindows();
+        _config.Run.Set(c => c.PdfSettings.ExternalNameEnabled, true);
+        _config.Run.Set(c => c.PdfSettings.ExternalInput, "qr");
+        _config.Run.Set(c => c.PdfSettings.ExternalProgram, windows
+            ? Path.Combine(Environment.SystemDirectory, outcome == "empty" ? "cmd.exe" : "findstr.exe")
+            : outcome == "empty" ? "/bin/sh" : "/bin/cat");
+        _config.Run.Set(c => c.PdfSettings.ExternalArguments,
+            windows ? (outcome == "empty" ? "/d /c more >nul" : "^") : outcome == "empty" ? "-c \"cat >/dev/null\"" : "");
+        var page = outcome == "missing" ? CreateUiImages(ImageResources.dog).Single() : MakeQrPage("sample-name");
+        string[] beforeDialog = [];
+        _dialogHelper.PromptToSavePdf(Arg.Any<string?>(), out Arg.Any<string?>()).Returns(_ =>
+        {
+            beforeDialog = _namingLog.ToArray();
+            return false;
+        });
+        Assert.False(extract ? await _controller.ExtractPdf([page], _notify) : await _controller.SavePdf([page], _notify));
+        Assert.Contains("Начат поиск QR для имени PDF", beforeDialog);
+        Assert.Contains(outcome switch
+        {
+            "missing" => "QR не найден",
+            "empty" => "QR найден, обработчик вернул пустое имя",
+            _ => "QR найден, обработчик вернул имя: sample-name"
+        }, beforeDialog);
+        _notify.DidNotReceiveWithAnyArgs().PdfSaved(default!);
     }
 
     private UiImage MakeQrPage(string value)

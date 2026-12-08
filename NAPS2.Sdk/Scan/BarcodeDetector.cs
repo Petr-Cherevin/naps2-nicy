@@ -50,12 +50,9 @@ internal static class BarcodeDetector
         var regions = NamingQrRegions.Read(source, reader, report);
         if (regions.Length > 0) return regions;
 
-        var localized = NamingQrRetry.Read(source, reader);
+        var localized = NamingQrRetry.Read(source, reader, report);
         if (localized.Length > 0)
-        {
-            report?.Invoke("QR: поиск по угловым меткам");
             return localized;
-        }
 
         // A small printed code near the lower-right corner may need a binary,
         // enlarged image. Keep the rendered page and its PDF content untouched.

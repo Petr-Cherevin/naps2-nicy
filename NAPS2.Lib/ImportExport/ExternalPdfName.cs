@@ -27,7 +27,6 @@ internal static class ExternalPdfName
                 "qr" => await Task.Run(() => ReadCodes(pages, report)),
                 _ => []
             };
-            if (qr && inputs.Length == 0) report?.Invoke("QR не найден");
             foreach (var input in inputs)
             {
                 if (!Path.IsPathFullyQualified(settings.ExternalProgram ?? "") || !File.Exists(settings.ExternalProgram))
@@ -35,7 +34,7 @@ internal static class ExternalPdfName
                 var name = await Run(settings, input);
                 if (qr) report?.Invoke(name == null
                     ? "QR найден, обработчик вернул пустое имя"
-                    : "QR найден, обработчик вернул имя");
+                    : $"QR найден, обработчик вернул имя: {name}");
                 if (name != null && !names.Contains(name, StringComparer.OrdinalIgnoreCase))
                     names.Add(name);
             }
@@ -50,13 +49,18 @@ internal static class ExternalPdfName
         return names;
     }
 
-    private static string[] ReadCodes(IEnumerable<ProcessedImage> pages, Action<string>? report)
+    private static string[] ReadCodes(IList<ProcessedImage> pages, Action<string>? report)
     {
         var values = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var page in pages)
+        for (int i = 0; i < pages.Count; i++)
         {
-            using var rendered = page.Render();
-            values.UnionWith(BarcodeDetector.ReadNamingQrCodes(rendered, report));
+            string prefix = pages.Count > 1 ? $"Страница {i + 1} из {pages.Count} — " : "";
+            void Report(string message) => report?.Invoke(prefix + message);
+            Report("Начат поиск QR для имени PDF");
+            using var rendered = pages[i].Render();
+            var codes = BarcodeDetector.ReadNamingQrCodes(rendered, Report).ToArray();
+            Report(codes.Length == 0 ? "QR не найден" : $"QR прочитан, значений: {codes.Length}");
+            values.UnionWith(codes);
         }
         return values.ToArray();
     }
