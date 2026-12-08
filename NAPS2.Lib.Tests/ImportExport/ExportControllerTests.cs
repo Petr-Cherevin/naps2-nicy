@@ -42,6 +42,9 @@ public class ExportControllerTests : ContextualTests
             Substitute.For<OperationProgress>(), _config, _imageList, nameManager) { WriteNamingLog = _namingLog.Add };
     }
 
+    private void AssertNotified(params string[] paths) =>
+        _notify.Received(1).PdfSaved(Arg.Is<IReadOnlyList<string>>(actual => actual.SequenceEqual(paths)));
+
     private static string Year => DateTime.Now.ToString("yyyy");
 
     private List<UiImage> CreateUiImages(params byte[][] images) =>
@@ -207,7 +210,7 @@ public class ExportControllerTests : ContextualTests
         Assert.True(await _controller.SaveSeparatePdfs(images, _notify, false));
         _dialogHelper.Received(automatic ? 0 : 1).ChoosePdfFolder(folder, out Arg.Any<string?>());
         _dialogHelper.DidNotReceiveWithAnyArgs().PromptToSavePdf(default, out _);
-        _notify.Received(1).PdfSaved(Path.Combine(folder, "scan.1.pdf"), 2);
+        AssertNotified(Path.Combine(folder, "scan.1.pdf"), Path.Combine(folder, "scan.2.pdf"));
         Assert.Equal("existing", File.ReadAllText(Path.Combine(folder, "scan.pdf")));
         PdfAsserts.AssertImages(Path.Combine(folder, "scan.1.pdf"), ImageResources.dog);
         PdfAsserts.AssertImages(Path.Combine(folder, "scan.2.pdf"), ImageResources.dog_gray);
@@ -241,7 +244,7 @@ public class ExportControllerTests : ContextualTests
         Assert.True(await _controller.SavePdf(CreateUiImages(ImageResources.dog, ImageResources.dog_gray), _notify));
 
         PdfAsserts.AssertImages(P("test.pdf"), ImageResources.dog, ImageResources.dog_gray);
-        _notify.Received().PdfSaved(P("test.pdf"));
+        AssertNotified(P("test.pdf"));
     }
 
     [Fact]
@@ -267,7 +270,7 @@ public class ExportControllerTests : ContextualTests
 
         Assert.Equal("blah", File.ReadAllText(P($"test_{Year}_1.pdf")));
         PdfAsserts.AssertImages(P($"test_{Year}_2.pdf"), ImageResources.dog);
-        _notify.Received().PdfSaved(P($"test_{Year}_2.pdf"));
+        AssertNotified(P($"test_{Year}_2.pdf"));
     }
 
     [Fact]
@@ -294,7 +297,7 @@ public class ExportControllerTests : ContextualTests
 
         PdfAsserts.AssertImages(P("test.1.pdf"), ImageResources.dog);
         PdfAsserts.AssertImages(P("test.2.pdf"), ImageResources.dog_gray);
-        _notify.Received().PdfSaved(P("test.1.pdf"), 2);
+        AssertNotified(P("test.1.pdf"), P("test.2.pdf"));
     }
 
     [Fact]

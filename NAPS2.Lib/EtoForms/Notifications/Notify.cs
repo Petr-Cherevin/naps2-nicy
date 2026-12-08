@@ -13,11 +13,16 @@ public class Notify : INotify
         _imageList = imageList;
     }
 
-    public void PdfSaved(string path, int fileCount = 1)
+    public void PdfSaved(IReadOnlyList<string> paths)
     {
-        var title = fileCount == 1 ? MiscResources.PdfSaved : string.Format(
-            Ui.ExternalNameForm.LabelFor("Сохранено PDF: {0}", "PDF files saved: {0}"), fileCount);
-        _notificationManager.Show(new SaveNotification(title, Path.GetFullPath(path), fileCount));
+        foreach (var group in paths.Select(Path.GetFullPath).GroupBy(path => Path.GetDirectoryName(path),
+                     OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal))
+        {
+            var files = group.ToArray();
+            var title = files.Length == 1 ? MiscResources.PdfSaved : string.Format(
+                Ui.ExternalNameForm.LabelFor("Сохранено PDF: {0}", "PDF files saved: {0}"), files.Length);
+            _notificationManager.Show(new SaveNotification(title, files[0], files));
+        }
     }
 
     public void ImagesSaved(int imageCount, string path)

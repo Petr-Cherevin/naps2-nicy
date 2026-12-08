@@ -2,16 +2,16 @@ namespace NAPS2.EtoForms.Notifications;
 
 public class SaveNotification : NotificationModel
 {
-    public SaveNotification(string title, string path, int pdfCount = 0)
+    public SaveNotification(string title, string path, IReadOnlyList<string>? pdfFiles = null)
     {
         Title = title;
         Path = path;
-        PdfCount = pdfCount;
+        PdfFiles = pdfFiles;
     }
 
     public string Title { get; }
     public string Path { get; }
-    public int PdfCount { get; }
+    public IReadOnlyList<string>? PdfFiles { get; }
 
     public override NotificationView CreateView()
     {

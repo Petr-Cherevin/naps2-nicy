@@ -26,8 +26,9 @@ internal class SavePdfOperation : OperationBase
         AllowBackground = true;
     }
 
-    public int FilesSaved { get; private set; }
-    public string? FirstFileSaved { get; private set; }
+    private readonly List<string> _savedPaths = [];
+    public IReadOnlyList<string> SavedPaths => _savedPaths;
+    public string? FirstFileSaved => _savedPaths.FirstOrDefault();
 
     /// <summary>
     /// Saves the provided images to a PDF file with the given name, or one PDF per image if specified by the settings.
@@ -165,12 +166,8 @@ internal class SavePdfOperation : OperationBase
                         FilePath = currentFileName,
                         AttachmentName = Path.GetFileName(currentFileName)
                     });
-                    if (i == 0)
-                    {
-                        FirstFileSaved = currentFileName;
-                    }
+                    _savedPaths.Add(currentFileName);
                     i++;
-                    FilesSaved = i;
                     if (!singleFile)
                     {
                         OnProgress(i, imagesByFile.Length);

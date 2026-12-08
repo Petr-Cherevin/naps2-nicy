@@ -75,13 +75,15 @@ internal static class Program
         System.Globalization.CultureInfo.CurrentUICulture = new("ru");
         try
         {
-            foreach (var count in new[] { 1, 3 })
+            foreach (var count in new[] { 1, 3, 20 })
             {
-                notify.PdfSaved(Path.Combine(AppContext.BaseDirectory, "sample.pdf"), count);
+                var files = Enumerable.Range(1, count).Select(i => Path.Combine(AppContext.BaseDirectory,
+                    i == 1 && count == 20 ? new string('Д', 80) + "_17.pdf" : $"sample_{i}.pdf")).ToArray();
+                notify.PdfSaved(files);
                 var model = (SaveNotification)manager.Notifications.Single();
                 using var view = model.CreateView();
                 view.Manager = manager;
-                using var window = new Eto.Forms.Form { ClientSize = new Eto.Drawing.Size(450, 160) };
+                using var window = new Eto.Forms.Form { ClientSize = new Eto.Drawing.Size(450, count == 3 ? 520 : 200) };
                 var layout = new LayoutController();
                 layout.Bind(window);
                 layout.Content = view.CreateContent();
@@ -90,8 +92,13 @@ internal static class Program
                 var container = (System.Windows.Forms.Control)layout.Container.ControlObject;
                 var labels = container.Controls.Cast<System.Windows.Forms.Control>().Where(c => c.Visible)
                     .Select(c => c.Text).ToArray();
-                if (!labels.Contains("Открыть папку") || labels.Contains("Открыть файл") != (count == 1) ||
-                    (count > 1 && !labels.Contains("Сохранено PDF: 3")))
+                int shown = labels.Count(label => label.EndsWith(".pdf"));
+                bool correctNames = count == 20
+                    ? shown > 0 && shown < count && labels.Contains($"Ещё файлов: {count - shown}") &&
+                      labels.Any(label => label.StartsWith("Д") && label.Contains('…') && label.EndsWith("_17.pdf"))
+                    : files.All(file => labels.Contains(Path.GetFileName(file))) && shown == count;
+                if (!correctNames || !labels.Contains("Открыть папку") ||
+                    (count > 1 && !labels.Contains($"Сохранено PDF: {count}")))
                     throw new InvalidOperationException("Unexpected notification contents: " + string.Join(", ", labels));
                 var elapsed = System.Diagnostics.Stopwatch.StartNew();
                 while (manager.Notifications.Contains(model) && elapsed.Elapsed.TotalSeconds < 13)
