@@ -161,7 +161,7 @@ public class AutoSaver
             bool success = await op.Success;
             if (success && doNotify && op.FirstFileSaved != null)
             {
-                _notify.PdfSaved(op.FirstFileSaved);
+                _notify.PdfSaved(op.FirstFileSaved, op.FilesSaved);
             }
             return (success, op.FirstFileSaved);
         }

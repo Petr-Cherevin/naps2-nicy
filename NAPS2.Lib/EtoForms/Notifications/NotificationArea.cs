@@ -37,6 +37,7 @@ public class NotificationArea : IDisposable
         foreach (var removed in _items.Keys.Except(_manager.Notifications).ToList())
         {
             var (view, content) = _items[removed];
+            _items.Remove(removed);
             Content.Children.Remove(content);
             view.Dispose();
         }
@@ -45,5 +46,7 @@ public class NotificationArea : IDisposable
     public void Dispose()
     {
         _manager.Updated -= NotificationsUpdated;
+        foreach (var (view, _) in _items.Values) view.Dispose();
+        _items.Clear();
     }
 }

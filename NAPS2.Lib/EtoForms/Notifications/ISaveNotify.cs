@@ -9,7 +9,7 @@ public interface ISaveNotify
     /// Indicate that a PDF file has been saved.
     /// </summary>
     /// <param name="path"></param>
-    void PdfSaved(string path);
+    void PdfSaved(string path, int fileCount = 1);
 
     /// <summary>
     /// Indicate that one or more image files have been saved.

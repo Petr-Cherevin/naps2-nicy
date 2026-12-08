@@ -2,6 +2,8 @@ using System.Runtime.InteropServices;
 using System.Text;
 using NAPS2.EtoForms;
 using NAPS2.EtoForms.WinForms;
+using NAPS2.EtoForms.Layout;
+using NAPS2.EtoForms.Notifications;
 
 internal static class Program
 {
@@ -35,6 +37,7 @@ internal static class Program
                     throw new InvalidOperationException($"Missing profile icon: {key} at {scale}x");
             }
         }
+        CheckPdfNotifications();
         var helper = new EtoDialogHelper(null!, null!, null!);
         string initialFolder = Path.GetFullPath(AppContext.BaseDirectory);
         foreach (bool accept in new[] { false, true })
@@ -60,6 +63,50 @@ internal static class Program
                     Path.TrimEndingDirectorySeparator(initialFolder), StringComparison.OrdinalIgnoreCase) : selected != null))
                 throw new InvalidOperationException($"Unexpected folder picker result: {result}, {selected}");
             Console.WriteLine(accept ? "Folder selection confirmed" : "Folder selection cancelled");
+        }
+    }
+
+    private static void CheckPdfNotifications()
+    {
+        var config = NAPS2.Config.Naps2Config.Stub();
+        var manager = new NotificationManager(EtoPlatform.Current.ColorScheme, config);
+        var notify = new Notify(manager, new NAPS2.Images.UiImageList());
+        var previousCulture = System.Globalization.CultureInfo.CurrentUICulture;
+        System.Globalization.CultureInfo.CurrentUICulture = new("ru");
+        try
+        {
+            foreach (var count in new[] { 1, 3 })
+            {
+                notify.PdfSaved(Path.Combine(AppContext.BaseDirectory, "sample.pdf"), count);
+                var model = (SaveNotification)manager.Notifications.Single();
+                using var view = model.CreateView();
+                view.Manager = manager;
+                using var window = new Eto.Forms.Form { ClientSize = new Eto.Drawing.Size(450, 160) };
+                var layout = new LayoutController();
+                layout.Bind(window);
+                layout.Content = view.CreateContent();
+                window.Show();
+                System.Windows.Forms.Application.DoEvents();
+                var container = (System.Windows.Forms.Control)layout.Container.ControlObject;
+                var labels = container.Controls.Cast<System.Windows.Forms.Control>().Where(c => c.Visible)
+                    .Select(c => c.Text).ToArray();
+                if (!labels.Contains("Открыть папку") || labels.Contains("Открыть файл") != (count == 1) ||
+                    (count > 1 && !labels.Contains("Сохранено PDF: 3")))
+                    throw new InvalidOperationException("Unexpected notification contents: " + string.Join(", ", labels));
+                var elapsed = System.Diagnostics.Stopwatch.StartNew();
+                while (manager.Notifications.Contains(model) && elapsed.Elapsed.TotalSeconds < 13)
+                {
+                    System.Windows.Forms.Application.DoEvents();
+                    Thread.Sleep(20);
+                }
+                if (manager.Notifications.Contains(model) || elapsed.Elapsed.TotalSeconds < 9)
+                    throw new InvalidOperationException("Incorrect PDF notification timeout: " + elapsed.Elapsed);
+                window.Close();
+            }
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = previousCulture;
         }
     }
 }

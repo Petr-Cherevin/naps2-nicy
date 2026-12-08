@@ -13,9 +13,11 @@ public class Notify : INotify
         _imageList = imageList;
     }
 
-    public void PdfSaved(string path)
+    public void PdfSaved(string path, int fileCount = 1)
     {
-        _notificationManager.Show(new SaveNotification(MiscResources.PdfSaved, path));
+        var title = fileCount == 1 ? MiscResources.PdfSaved : string.Format(
+            Ui.ExternalNameForm.LabelFor("Сохранено PDF: {0}", "PDF files saved: {0}"), fileCount);
+        _notificationManager.Show(new SaveNotification(title, Path.GetFullPath(path), fileCount));
     }
 
     public void ImagesSaved(int imageCount, string path)

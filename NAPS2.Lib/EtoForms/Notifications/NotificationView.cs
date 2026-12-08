@@ -24,6 +24,9 @@ public abstract class NotificationView : IDisposable
 
     protected bool ShowClose { get; set; } = true;
 
+    protected bool StartTimeoutOnShow { get; set; }
+    private UITimer? _autoClose;
+
     public NotificationManager? Manager { get; set; }
 
     protected abstract LayoutElement PrimaryContent { get; }
@@ -39,7 +42,7 @@ public abstract class NotificationView : IDisposable
         BeforeCreateContent();
         var drawable = new Drawable();
         drawable.Paint += DrawableOnPaint;
-        var closeButton = new CloseButton(Manager!.ColorScheme);
+        var closeButton = new CloseButton(Manager!.ColorScheme) { ToolTip = MiscResources.Close };
         closeButton.Click += (_, _) => Manager!.Hide(Model);
         drawable.MouseUp += (_, _) => NotificationClicked();
         drawable.Load += (_, _) => SetUpHideTimeout(drawable);
@@ -68,6 +71,15 @@ public abstract class NotificationView : IDisposable
 
     private void SetUpHideTimeout(Control control)
     {
+        if (StartTimeoutOnShow)
+        {
+            if (_autoClose != null) return;
+            _autoClose = new UITimer { Interval = HideTimeout / 1000.0 };
+            _autoClose.Elapsed += (_, _) => Manager!.Hide(Model);
+            _autoClose.Start();
+            return;
+        }
+
         Timer CreateTimer()
         {
             return new Timer(_ => Manager!.Hide(Model), null, HideTimeout, -1);
@@ -143,5 +155,7 @@ public abstract class NotificationView : IDisposable
 
     public virtual void Dispose()
     {
+        _autoClose?.Stop();
+        _autoClose?.Dispose();
     }
 }

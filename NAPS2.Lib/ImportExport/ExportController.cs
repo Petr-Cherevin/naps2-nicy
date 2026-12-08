@@ -237,7 +237,7 @@ public class ExportController : IExportController
                     if (remaining.Count > 0)
                         _imageList.Mutate(new ImageListMutation.DeleteSelected(), ListSelection.From(remaining));
                 }
-                notify.PdfSaved(firstFile!);
+                notify.PdfSaved(firstFile!, written);
             }
         }
     }
@@ -258,7 +258,8 @@ public class ExportController : IExportController
         var state = _imageList.CurrentState;
         var groups = settings.SinglePagePdfs ? images.Select(p => new[] { p }).ToArray() : new[] { images.ToArray() };
         var folder = Directory.CreateTempSubdirectory("naps2-");
-        var firstPath = (string?)null;
+        var savedByFolder = new Dictionary<string, (string Path, int Count)>(
+            OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         try
         {
             for (int i = 0; i < groups.Length; i++)
@@ -301,10 +302,10 @@ public class ExportController : IExportController
                 {
                     File.Delete(staging);
                 }
-                firstPath ??= destination;
+                savedByFolder[directory] = savedByFolder.TryGetValue(directory, out var saved)
+                    ? (saved.Path, saved.Count + 1) : (destination, 1);
             }
             _imageList.MarkSaved(state, images);
-            notify.PdfSaved(firstPath!);
             if (action != DocumentAction.Extract) MaybeDeleteAfterSaving(selection);
             return true;
         }
@@ -316,6 +317,7 @@ public class ExportController : IExportController
         }
         finally
         {
+            foreach (var saved in savedByFolder.Values) notify.PdfSaved(saved.Path, saved.Count);
             try { folder.Delete(true); }
             catch (IOException ex) { Log.ErrorException("Temporary PDF cleanup failed", ex); }
         }
@@ -466,12 +468,12 @@ public class ExportController : IExportController
     {
         var state = _imageList.CurrentState;
         // The save dialog already confirms overwriting
-        var (success, firstFileSaved) = await RunSavePdfOperation(savePath, images,
+        var (success, firstFileSaved, count) = await RunSavePdfOperation(savePath, images,
             saveParams: new SaveParams { OverwriteMode = OverwriteMode.Confirmed });
         if (success)
         {
             _imageList.MarkSaved(state, images);
-            notify.PdfSaved(firstFileSaved!);
+            notify.PdfSaved(firstFileSaved!, count);
             return true;
         }
         return false;
@@ -518,7 +520,7 @@ public class ExportController : IExportController
         return false;
     }
 
-    private async Task<(bool Success, string? FirstFileSaved)> RunSavePdfOperation(string filename,
+    private async Task<(bool Success, string? FirstFileSaved, int Count)> RunSavePdfOperation(string filename,
         IList<ProcessedImage> images, EmailMessage? emailMessage = null, SaveParams? saveParams = null,
         bool literalSinglePdf = false)
     {
@@ -531,7 +533,7 @@ public class ExportController : IExportController
         {
             _operationProgress.ShowProgress(op);
         }
-        return (await op.Success, op.FirstFileSaved);
+        return (await op.Success, op.FirstFileSaved, op.FilesSaved);
     }
 
     private DisposableList<ProcessedImage> GetSnapshots(IEnumerable<UiImage> uiImages)

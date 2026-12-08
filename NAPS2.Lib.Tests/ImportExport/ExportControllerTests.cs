@@ -207,6 +207,7 @@ public class ExportControllerTests : ContextualTests
         Assert.True(await _controller.SaveSeparatePdfs(images, _notify, false));
         _dialogHelper.Received(automatic ? 0 : 1).ChoosePdfFolder(folder, out Arg.Any<string?>());
         _dialogHelper.DidNotReceiveWithAnyArgs().PromptToSavePdf(default, out _);
+        _notify.Received(1).PdfSaved(Path.Combine(folder, "scan.1.pdf"), 2);
         Assert.Equal("existing", File.ReadAllText(Path.Combine(folder, "scan.pdf")));
         PdfAsserts.AssertImages(Path.Combine(folder, "scan.1.pdf"), ImageResources.dog);
         PdfAsserts.AssertImages(Path.Combine(folder, "scan.2.pdf"), ImageResources.dog_gray);
@@ -293,7 +294,7 @@ public class ExportControllerTests : ContextualTests
 
         PdfAsserts.AssertImages(P("test.1.pdf"), ImageResources.dog);
         PdfAsserts.AssertImages(P("test.2.pdf"), ImageResources.dog_gray);
-        _notify.Received().PdfSaved(P("test.1.pdf"));
+        _notify.Received().PdfSaved(P("test.1.pdf"), 2);
     }
 
     [Fact]

@@ -4,7 +4,7 @@ namespace NAPS2.EtoForms.Notifications;
 
 public class StubNotify : INotify
 {
-    public void PdfSaved(string path)
+    public void PdfSaved(string path, int fileCount = 1)
     {
     }
 

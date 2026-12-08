@@ -26,6 +26,7 @@ internal class SavePdfOperation : OperationBase
         AllowBackground = true;
     }
 
+    public int FilesSaved { get; private set; }
     public string? FirstFileSaved { get; private set; }
 
     /// <summary>
@@ -169,6 +170,7 @@ internal class SavePdfOperation : OperationBase
                         FirstFileSaved = currentFileName;
                     }
                     i++;
+                    FilesSaved = i;
                     if (!singleFile)
                     {
                         OnProgress(i, imagesByFile.Length);
