@@ -39,7 +39,7 @@ jobs:
             11.0.x
       - name: Exercise native folder picker on Windows
         timeout-minutes: 5
-        run: dotnet run --project tools/FolderPickerCheck
+        run: dotnet run --configuration Release --project tools/FolderPickerCheck
       - name: Build Portable ZIP
         run: dotnet run --project NAPS2.Tools -- pkg zip -p win64 --nosign -v
       - name: Name release archive
