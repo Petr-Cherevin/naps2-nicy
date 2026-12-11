@@ -24,6 +24,8 @@ public record PdfSettings
 
     public bool LimitQrPages { get; set; } = true;
     public int QrPageLimit { get; set; } = 3;
+    public bool LimitQrLastPages { get; set; }
+    public int QrLastPageLimit { get; set; } = 3;
     public bool LimitQrTime { get; set; } = true;
     public int QrSeconds { get; set; } = 5;
     public bool FirstQrOnly { get; set; }

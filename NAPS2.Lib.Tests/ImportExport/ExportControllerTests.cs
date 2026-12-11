@@ -92,6 +92,40 @@ public class ExportControllerTests : ContextualTests
         PdfAsserts.AssertImages(combined, ImageResources.dog, ImageResources.dog_gray);
     }
 
+    [Fact]
+    public async Task SaveAllPdf_RemembersFinalPathAndOverwritesAfterRotation()
+    {
+        foreach (var image in CreateUiImages(ImageResources.dog, ImageResources.dog_gray))
+            _imageList.Mutate(new ListMutation<UiImage>.Append(image));
+        var path = P("combined.pdf");
+        SetDialogPath(path);
+        Assert.True(await _controller.SavePdf(_imageList.Images, _notify));
+        Assert.Equal(path, _imageList.OriginalPdfPath);
+
+        var firstPage = ListSelection.From(new[] { _imageList.Images[0] });
+        SetDialogPath(P("extracted.pdf"));
+        Assert.True(await _controller.ExtractPdf(firstPage, _notify));
+        Assert.Equal(path, _imageList.OriginalPdfPath);
+
+        var before = ReadFirstPageSize(path);
+        _dialogHelper.ClearReceivedCalls();
+        _imageList.Mutate(new ImageListMutation.RotateFlip(90), firstPage);
+        Assert.True(await _controller.SaveOriginalPdf(_notify));
+        _dialogHelper.DidNotReceiveWithAnyArgs().PromptToSavePdf(default, out _);
+        PdfAsserts.AssertPageCount(2, path);
+        var after = ReadFirstPageSize(path);
+        Assert.NotEqual(before.Width, before.Height);
+        Assert.Equal(before.Width, after.Height, 2);
+        Assert.Equal(before.Height, after.Width, 2);
+    }
+
+    private static (double Width, double Height) ReadFirstPageSize(string path)
+    {
+        using var pdf = PdfSharpCore.Pdf.IO.PdfReader.Open(path, PdfSharpCore.Pdf.IO.PdfDocumentOpenMode.InformationOnly);
+        var page = pdf.Pages[0];
+        return page.Rotate % 180 == 0 ? (page.Width.Point, page.Height.Point) : (page.Height.Point, page.Width.Point);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -201,6 +235,28 @@ public class ExportControllerTests : ContextualTests
         Assert.Contains("alpha", codes);
         if (expected == 2) Assert.Contains("beta", codes);
         Assert.Equal(first ? 1 : limit ? 3 : 4, log.Count(x => x.Contains("Начат поиск QR")));
+    }
+
+    [Theory]
+    [InlineData(false, 2, "4,3")]
+    [InlineData(true, 1, "1,4,3")]
+    [InlineData(true, 3, "1,2,3,4")]
+    public async Task QrSearchChecksLastPagesInReverseWithoutRepeatingPages(bool searchFirst, int firstCount, string expectedOrder)
+    {
+        var settings = new PdfSettings
+        {
+            LimitQrPages = searchFirst,
+            QrPageLimit = firstCount,
+            LimitQrLastPages = true,
+            QrLastPageLimit = 2,
+            LimitQrTime = false
+        };
+        using var qr = MakeQrPage("code");
+        using var page = qr.GetClonedImage();
+        var log = new List<string>();
+        await QrNameSearch.ReadAsync(settings, [page, page, page, page], log.Add);
+        Assert.Equal(expectedOrder.Split(',').Select(n => $"Страница {n} из 4 — Начат поиск QR для имени PDF"),
+            log.Where(x => x.Contains("Начат поиск QR")));
     }
 
     [Fact]

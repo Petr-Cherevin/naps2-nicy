@@ -14,7 +14,14 @@ internal static class QrNameSearch
     internal static async Task<string[]> ReadAsync(PdfSettings settings, IList<ProcessedImage> pages,
         Action<string>? report, CancellationToken skip = default)
     {
-        int count = settings.LimitQrPages ? Math.Min(pages.Count, Math.Max(1, settings.QrPageLimit)) : pages.Count;
+        int first = settings.LimitQrPages
+            ? Math.Min(pages.Count, Math.Max(1, settings.QrPageLimit))
+            : settings.LimitQrLastPages ? 0 : pages.Count;
+        int last = settings.LimitQrLastPages
+            ? Math.Min(pages.Count - first, Math.Max(1, settings.QrLastPageLimit))
+            : 0;
+        var indices = Enumerable.Range(0, first)
+            .Concat(Enumerable.Range(pages.Count - last, last).Reverse());
         var values = new HashSet<string>(StringComparer.Ordinal);
         using var manual = CancellationTokenSource.CreateLinkedTokenSource(skip);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(manual.Token);
@@ -25,18 +32,18 @@ internal static class QrNameSearch
         Task? dialog = null;
         try
         {
-            for (int i = 0; i < count; i++)
+            foreach (int i in indices)
             {
                 token.ThrowIfCancellationRequested();
                 string prefix = pages.Count > 1 ? $"Страница {i + 1} из {pages.Count} — " : "";
                 report?.Invoke(prefix + "Начат поиск QR для имени PDF");
-                progress?.SetPage(i + 1, count);
+                progress?.SetPage(i + 1, pages.Count);
                 var pending = ReadPageAsync(pages[i], settings.FirstQrOnly, token).WaitAsync(token);
                 if (progress == null && await Task.WhenAny(pending, delay) == delay && !pending.IsCompleted &&
                     !token.IsCancellationRequested && Application.Instance?.MainForm != null)
                 {
                     progress = new QrSearchDialog(manual);
-                    progress.SetPage(i + 1, count);
+                    progress.SetPage(i + 1, pages.Count);
                     dialog = progress.ShowModalAsync();
                 }
                 var (codes, details) = await pending;
@@ -50,7 +57,8 @@ internal static class QrNameSearch
                 }
                 values.UnionWith(codes);
             }
-            if (count < pages.Count) report?.Invoke($"QR: достигнут лимит страниц ({count} из {pages.Count})");
+            if (first + last < pages.Count)
+                report?.Invoke($"QR: достигнут лимит страниц ({first + last} из {pages.Count})");
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {

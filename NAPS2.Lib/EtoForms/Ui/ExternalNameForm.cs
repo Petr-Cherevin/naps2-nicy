@@ -10,8 +10,10 @@ internal sealed class ExternalNameForm : EtoDialogBase
 {
     private readonly TextBox _program = new(), _arguments = new();
     private readonly DropDown _input = new();
-    private readonly CheckBox _limitPages = C.CheckBox(LabelFor("Ограничить число проверяемых страниц", "Limit pages searched"));
+    private readonly CheckBox _limitPages = C.CheckBox(LabelFor("Проверять первые страницы", "Search first pages"));
     private readonly NumericStepper _pages = new() { MinValue = 1, MaxValue = 100000, DecimalPlaces = 0 };
+    private readonly CheckBox _limitLastPages = C.CheckBox(LabelFor("Проверять последние страницы", "Search last pages"));
+    private readonly NumericStepper _lastPages = new() { MinValue = 1, MaxValue = 100000, DecimalPlaces = 0 };
     private readonly CheckBox _limitTime = C.CheckBox(LabelFor("Ограничить время поиска (сек.)", "Limit search time (seconds)"));
     private readonly NumericStepper _seconds = new() { MinValue = 1, MaxValue = 3600, DecimalPlaces = 0 };
     private readonly CheckBox _first = C.CheckBox(LabelFor("Прекратить поиск после первого QR-кода", "Stop after the first QR code"));
@@ -29,11 +31,14 @@ internal sealed class ExternalNameForm : EtoDialogBase
         _input.SelectedIndex = settings.ExternalInput switch { "page-count" => 1, "document" => 2, "qr" => 0, _ => -1 };
         _limitPages.Checked = settings.LimitQrPages;
         _pages.Value = settings.QrPageLimit;
+        _limitLastPages.Checked = settings.LimitQrLastPages;
+        _lastPages.Value = settings.QrLastPageLimit;
         _limitTime.Checked = settings.LimitQrTime;
         _seconds.Value = settings.QrSeconds;
         _first.Checked = settings.FirstQrOnly;
         _input.SelectedIndexChanged += (_, _) => UpdateLimits();
         _limitPages.CheckedChanged += (_, _) => UpdateLimits();
+        _limitLastPages.CheckedChanged += (_, _) => UpdateLimits();
         _limitTime.CheckedChanged += (_, _) => UpdateLimits();
         UpdateLimits();
     }
@@ -41,8 +46,9 @@ internal sealed class ExternalNameForm : EtoDialogBase
     private void UpdateLimits()
     {
         bool qr = _input.SelectedIndex == 0;
-        _limitPages.Enabled = _limitTime.Enabled = _first.Enabled = qr;
+        _limitPages.Enabled = _limitLastPages.Enabled = _limitTime.Enabled = _first.Enabled = qr;
         _pages.Enabled = qr && _limitPages.Checked == true;
+        _lastPages.Enabled = qr && _limitLastPages.Checked == true;
         _seconds.Enabled = qr && _limitTime.Checked == true;
     }
 
@@ -53,6 +59,8 @@ internal sealed class ExternalNameForm : EtoDialogBase
         ExternalInput = Input,
         LimitQrPages = _limitPages.Checked == true,
         QrPageLimit = (int)_pages.Value,
+        LimitQrLastPages = _limitLastPages.Checked == true,
+        QrLastPageLimit = (int)_lastPages.Value,
         LimitQrTime = _limitTime.Checked == true,
         QrSeconds = (int)_seconds.Value,
         FirstQrOnly = _first.Checked == true
@@ -73,7 +81,7 @@ internal sealed class ExternalNameForm : EtoDialogBase
 
     protected override void BuildLayout()
     {
-        FormStateController.DefaultClientSize = new Size(680, 410);
+        FormStateController.DefaultClientSize = new Size(680, 445);
         Resizable = true;
         LayoutController.Content = L.Column(
             C.Label(LabelFor("Программа", "Program")),
@@ -83,6 +91,7 @@ internal sealed class ExternalNameForm : EtoDialogBase
             C.Label(LabelFor("Передавать в программу", "Send to program")), _input,
             L.GroupBox(LabelFor("Поиск QR-кода", "QR search"), L.Column(
                 L.Row(_limitPages, C.Filler(), _pages.Width(95)),
+                L.Row(_limitLastPages, C.Filler(), _lastPages.Width(95)),
                 L.Row(_limitTime, C.Filler(), _seconds.Width(95)),
                 _first)),
             C.Label(LabelFor("Пример результата", "Example result")), new TextBox { Text = "2026-2-291", ReadOnly = true },

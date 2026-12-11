@@ -89,9 +89,9 @@ public class ExportController : IExportController
 
     public async Task<bool> SavePdf(ICollection<UiImage> uiImages, ISaveNotify notify)
     {
-        using var images = GetSnapshots(uiImages);
+        using var images = GetPdfSaveSnapshots(uiImages, out var capture);
         if (UseDocumentInput())
-            return await SaveWithDocumentInput(images, uiImages, notify, DocumentAction.Save);
+            return await SaveWithDocumentInput(images, uiImages, notify, DocumentAction.Save, capture);
 
         if (!images.Any())
         {
@@ -112,7 +112,7 @@ public class ExportController : IExportController
             }
         }
 
-        if (await DoSavePdf(images, notify, savePath))
+        if (await DoSavePdf(images, notify, savePath, capture))
         {
             MaybeDeleteAfterSaving(uiImages);
             return true;
@@ -249,11 +249,11 @@ public class ExportController : IExportController
     }
 
     private async Task<bool> SaveWithDocumentInput(IList<ProcessedImage> images, ICollection<UiImage> selection,
-        ISaveNotify notify, DocumentAction action)
+        ISaveNotify notify, DocumentAction action, PdfSaveCapture? capture = null)
     {
         if (images.Count == 0) return false;
         var settings = _config.Get(c => c.PdfSettings);
-        var state = _imageList.CurrentState;
+        var state = capture?.State ?? _imageList.CurrentState;
         var groups = settings.SinglePagePdfs ? images.Select(p => new[] { p }).ToArray() : new[] { images.ToArray() };
         var folder = Directory.CreateTempSubdirectory("naps2-");
         var savedPaths = new List<string>();
@@ -301,7 +301,7 @@ public class ExportController : IExportController
                 }
                 savedPaths.Add(destination);
             }
-            _imageList.MarkSaved(state, images);
+            CompletePdfSave(state, images, savedPaths, capture?.DocumentGeneration);
             if (action != DocumentAction.Extract) MaybeDeleteAfterSaving(selection);
             return true;
         }
@@ -382,9 +382,9 @@ public class ExportController : IExportController
     public async Task<bool> SavePdfOrImages(ICollection<UiImage> uiImages, ISaveNotify notify)
     {
         // Note this path bypasses some of the pdf/image save options (e.g. default file name)
-        using var images = GetSnapshots(uiImages);
+        using var images = GetPdfSaveSnapshots(uiImages, out var capture);
         if (UseDocumentInput())
-            return await SaveWithDocumentInput(images, uiImages, notify, DocumentAction.Mixed);
+            return await SaveWithDocumentInput(images, uiImages, notify, DocumentAction.Mixed, capture);
 
 
         string savePath;
@@ -410,7 +410,7 @@ public class ExportController : IExportController
         }
 
         if (Path.GetExtension(savePath).ToLowerInvariant() == ".pdf"
-                ? await DoSavePdf(images, notify, savePath)
+                ? await DoSavePdf(images, notify, savePath, capture)
                 : await DoSaveImages(images, notify, savePath))
         {
             MaybeDeleteAfterSaving(uiImages);
@@ -460,15 +460,16 @@ public class ExportController : IExportController
         return false;
     }
 
-    private async Task<bool> DoSavePdf(IList<ProcessedImage> images, ISaveNotify notify, string savePath)
+    private async Task<bool> DoSavePdf(IList<ProcessedImage> images, ISaveNotify notify, string savePath,
+        PdfSaveCapture? capture = null)
     {
-        var state = _imageList.CurrentState;
+        var state = capture?.State ?? _imageList.CurrentState;
         // The save dialog already confirms overwriting
         var (success, savedPaths) = await RunSavePdfOperation(savePath, images,
             saveParams: new SaveParams { OverwriteMode = OverwriteMode.Confirmed });
         if (success)
         {
-            _imageList.MarkSaved(state, images);
+            CompletePdfSave(state, images, savedPaths, capture?.DocumentGeneration);
             notify.PdfSaved(savedPaths);
             return true;
         }
@@ -530,6 +531,29 @@ public class ExportController : IExportController
             _operationProgress.ShowProgress(op);
         }
         return (await op.Success, op.SavedPaths);
+    }
+
+    private readonly record struct PdfSaveCapture(UiImageList.StateToken State, int? DocumentGeneration);
+
+    private DisposableList<ProcessedImage> GetPdfSaveSnapshots(ICollection<UiImage> selection, out PdfSaveCapture capture)
+    {
+        lock (_imageList)
+        {
+            var allPages = selection.Count > 0 && selection.SequenceEqual(_imageList.Images);
+            capture = new PdfSaveCapture(_imageList.CurrentState, allPages ? _imageList.DocumentGeneration : null);
+            return GetSnapshots(selection);
+        }
+    }
+
+    private void CompletePdfSave(UiImageList.StateToken state, IList<ProcessedImage> images,
+        IReadOnlyList<string> savedPaths, int? generation)
+    {
+        lock (_imageList)
+        {
+            _imageList.MarkSaved(state, images);
+            if (generation == _imageList.DocumentGeneration && savedPaths.Count == 1)
+                _imageList.OriginalPdfPath = Path.GetFullPath(savedPaths[0]);
+        }
     }
 
     private DisposableList<ProcessedImage> GetSnapshots(IEnumerable<UiImage> uiImages)
