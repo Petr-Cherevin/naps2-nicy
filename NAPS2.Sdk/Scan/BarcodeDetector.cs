@@ -1,3 +1,4 @@
+using System.Threading;
 using NAPS2.Images.Bitwise;
 using ZXing;
 using ZXing.Common;
@@ -33,13 +34,21 @@ internal static class BarcodeDetector
         return new Barcode(true, result != null, result?.Text);
     }
     
-    internal static IEnumerable<string> ReadNamingQrCodes(IMemoryImage image, Action<string>? report = null)
+    internal static IEnumerable<string> ReadNamingQrCodes(IMemoryImage image, Action<string>? report = null,
+        CancellationToken token = default, bool firstOnly = false)
     {
         var reader = new BarcodeReaderGeneric
         {
             Options = new DecodingOptions { TryHarder = true, PossibleFormats = [BarcodeFormat.QR_CODE] }
         };
         var source = new MemoryImageLuminanceSource(image);
+        token.ThrowIfCancellationRequested();
+        if (firstOnly && reader.Decode(source) is { } first)
+        {
+            report?.Invoke("QR: вся страница, масштаб 100%");
+            return [first.Text];
+        }
+        token.ThrowIfCancellationRequested();
         var results = reader.DecodeMultiple(source);
         if (results is { Length: > 0 })
         {
@@ -47,20 +56,24 @@ internal static class BarcodeDetector
             return results.Select(r => r.Text).Distinct().ToArray();
         }
 
-        var regions = NamingQrRegions.Read(source, reader, report);
+        token.ThrowIfCancellationRequested();
+        var regions = NamingQrRegions.Read(source, reader, report, token, firstOnly);
         if (regions.Length > 0) return regions;
 
-        var localized = NamingQrRetry.Read(source, reader, report);
+        token.ThrowIfCancellationRequested();
+        var localized = NamingQrRetry.Read(source, reader, report, token, firstOnly);
         if (localized.Length > 0)
             return localized;
 
         // A small printed code near the lower-right corner may need a binary,
         // enlarged image. Keep the rendered page and its PDF content untouched.
+        token.ThrowIfCancellationRequested();
         int left = image.Width * 2 / 3, top = image.Height * 3 / 4;
         int width = image.Width - left, height = image.Height - top;
         var pixels = new byte[checked(width * height * 4)];
         for (int y = 0; y < height; y++)
         {
+            token.ThrowIfCancellationRequested();
             for (int x = 0; x < width; x++)
             {
                 byte value = source.Matrix[(top + y) * image.Width + left + x] > 180 ? (byte)255 : (byte)0;

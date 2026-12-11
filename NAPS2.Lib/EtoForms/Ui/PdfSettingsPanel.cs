@@ -13,7 +13,7 @@ internal class PdfSettingsPanel : SettingsPanelWithRememberCheckbox<PdfSettings>
     private readonly CheckBox _singlePagePdfs = new() { Text = UiStrings.SinglePageFiles };
     private readonly CheckBox _allowJbig2 = new() { Text = UiStrings.AllowJbig2Compression };
     private readonly CheckBox _external = new() { Text = ExternalNameForm.LabelFor("Имя файла из внешней программы", "Name from external program") };
-    private string? _program, _arguments, _input;
+    private PdfSettings _naming = new();
     private bool _loading;
     private readonly TextBox _title = new();
     private readonly TextBox _author = new();
@@ -54,7 +54,7 @@ internal class PdfSettingsPanel : SettingsPanelWithRememberCheckbox<PdfSettings>
         LoadValues(Config);
         _external.CheckedChanged += (_, _) =>
         {
-            if (!_loading && _external.IsChecked() && string.IsNullOrWhiteSpace(_program) && !ConfigureExternal())
+            if (!_loading && _external.IsChecked() && string.IsNullOrWhiteSpace(_naming.ExternalProgram) && !ConfigureExternal())
                 _external.Checked = false;
         };
 
@@ -64,10 +64,10 @@ internal class PdfSettingsPanel : SettingsPanelWithRememberCheckbox<PdfSettings>
 
     private bool ConfigureExternal()
     {
-        var dialog = new ExternalNameForm(Config, _program, _arguments, _input);
+        var dialog = new ExternalNameForm(Config, _naming);
         dialog.ShowModal();
         if (!dialog.Accepted) return false;
-        (_program, _arguments, _input) = (dialog.ProgramPath, dialog.Arguments, dialog.Input);
+        _naming = dialog.ApplyTo(_naming);
         return true;
     }
 
@@ -124,12 +124,9 @@ internal class PdfSettingsPanel : SettingsPanelWithRememberCheckbox<PdfSettings>
     protected override PdfSettings SettingsValues
     {
         get =>
-            new()
+            _naming with
             {
                 ExternalNameEnabled = _external.IsChecked(),
-                ExternalProgram = _program,
-                ExternalArguments = _arguments,
-                ExternalInput = _input,
                 DefaultFileName = _defaultFilePath.Text,
                 SkipSavePrompt = _skipSavePrompt.IsChecked(),
                 SinglePagePdfs = _singlePagePdfs.IsChecked(),
@@ -165,7 +162,7 @@ internal class PdfSettingsPanel : SettingsPanelWithRememberCheckbox<PdfSettings>
         set
         {
             _loading = true;
-            (_program, _arguments, _input) = (value.ExternalProgram, value.ExternalArguments, value.ExternalInput);
+            _naming = value;
             _external.Checked = value.ExternalNameEnabled;
             _loading = false;
             _defaultFilePath.Text = value.DefaultFileName;

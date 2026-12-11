@@ -1,3 +1,4 @@
+using System.Threading;
 using ZXing;
 using ZXing.Common;
 using ZXing.Multi.QrCode.Internal;
@@ -7,7 +8,8 @@ namespace NAPS2.Scan;
 
 internal static class NamingQrRetry
 {
-    internal static string[] Read(LuminanceSource source, BarcodeReaderGeneric reader, Action<string>? report = null)
+    internal static string[] Read(LuminanceSource source, BarcodeReaderGeneric reader, Action<string>? report,
+        CancellationToken token, bool firstOnly)
     {
         var bits = new HybridBinarizer(source).BlackMatrix;
         if (bits == null) return [];
@@ -21,6 +23,7 @@ internal static class NamingQrRetry
             string? text = null;
             foreach (var scale in new[] { 1.0, 1.5, 2.0 })
             {
+                token.ThrowIfCancellationRequested();
                 var crop = CropAroundFinders(source, pattern, scale);
                 if (crop == null) continue;
                 text = reader.Decode(crop)?.Text;
@@ -32,9 +35,11 @@ internal static class NamingQrRetry
             }
             if (text == null)
             {
+                token.ThrowIfCancellationRequested();
                 text = SamplePrintedGrid(bits, pattern, reader.Options);
                 if (text != null) report?.Invoke("QR: чтение по сетке угловых меток");
             }
+            if (text != null && firstOnly) return [text];
             if (text != null) names.Add(text);
         }
         return names.ToArray();

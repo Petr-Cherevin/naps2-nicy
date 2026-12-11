@@ -176,6 +176,43 @@ public class ExportControllerTests : ContextualTests
         _notify.DidNotReceiveWithAnyArgs().PdfSaved(default!);
     }
 
+    [Theory]
+    [InlineData(true, false, 1)]
+    [InlineData(false, false, 2)]
+    [InlineData(false, true, 1)]
+    public async Task QrSearchHonorsPageLimitAndFirstMatch(bool limit, bool first, int expected)
+    {
+        var settings = _config.Get(c => c.PdfSettings);
+        Assert.True(settings.LimitQrPages);
+        Assert.Equal(3, settings.QrPageLimit);
+        Assert.True(settings.LimitQrTime);
+        Assert.Equal(5, settings.QrSeconds);
+        Assert.False(settings.FirstQrOnly);
+        settings.LimitQrPages = limit;
+        settings.LimitQrTime = false;
+        settings.FirstQrOnly = first;
+        using var a = MakeQrPage("alpha");
+        using var b = MakeQrPage("beta");
+        using var one = a.GetClonedImage();
+        using var two = b.GetClonedImage();
+        var log = new List<string>();
+        var codes = await QrNameSearch.ReadAsync(settings, [one, one, one, two], log.Add);
+        Assert.Equal(expected, codes.Length);
+        Assert.Contains("alpha", codes);
+        if (expected == 2) Assert.Contains("beta", codes);
+        Assert.Equal(first ? 1 : limit ? 3 : 4, log.Count(x => x.Contains("Начат поиск QR")));
+    }
+
+    [Fact]
+    public async Task SkipQrSearchDoesNotOpenAnyPages()
+    {
+        using var skip = new System.Threading.CancellationTokenSource();
+        skip.Cancel();
+        var log = new List<string>();
+        Assert.Empty(await QrNameSearch.ReadAsync(new PdfSettings(), [null!], log.Add, skip.Token));
+        Assert.Contains("Поиск QR пропущен пользователем", log);
+    }
+
     private UiImage MakeQrPage(string value)
     {
         const int size = 160;

@@ -22,6 +22,12 @@ public record PdfSettings
     public string? ExternalArguments { get; set; }
     public string? ExternalInput { get; set; } = "qr";
 
+    public bool LimitQrPages { get; set; } = true;
+    public int QrPageLimit { get; set; } = 3;
+    public bool LimitQrTime { get; set; } = true;
+    public int QrSeconds { get; set; } = 5;
+    public bool FirstQrOnly { get; set; }
+
     public bool SkipSavePrompt { get; set; }
 
     public bool SinglePagePdfs { get; set; }

@@ -4,7 +4,6 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using NAPS2.Pdf;
-using NAPS2.Scan;
 
 namespace NAPS2.ImportExport;
 
@@ -24,7 +23,7 @@ internal static class ExternalPdfName
             {
                 "page-count" => [pages.Count.ToString(CultureInfo.InvariantCulture)],
                 "document" when document != null => [document],
-                "qr" => await Task.Run(() => ReadCodes(pages, report)),
+                "qr" => await QrNameSearch.ReadAsync(settings, pages, report),
                 _ => []
             };
             foreach (var input in inputs)
@@ -47,22 +46,6 @@ internal static class ExternalPdfName
             return new List<string> { "ОШИБКА!" };
         }
         return names;
-    }
-
-    private static string[] ReadCodes(IList<ProcessedImage> pages, Action<string>? report)
-    {
-        var values = new HashSet<string>(StringComparer.Ordinal);
-        for (int i = 0; i < pages.Count; i++)
-        {
-            string prefix = pages.Count > 1 ? $"Страница {i + 1} из {pages.Count} — " : "";
-            void Report(string message) => report?.Invoke(prefix + message);
-            Report("Начат поиск QR для имени PDF");
-            using var rendered = pages[i].Render();
-            var codes = BarcodeDetector.ReadNamingQrCodes(rendered, Report).ToArray();
-            Report(codes.Length == 0 ? "QR не найден" : $"QR прочитан, значений: {codes.Length}");
-            values.UnionWith(codes);
-        }
-        return values.ToArray();
     }
 
     private static async Task<string?> Run(PdfSettings settings, string input)

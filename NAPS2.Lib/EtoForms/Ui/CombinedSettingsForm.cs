@@ -20,6 +20,7 @@ internal class CombinedSettingsForm : EtoDialogBase
     private const int MIN_PANEL_WIDTH = 400;
     private const int MIN_PANEL_HEIGHT = 250;
 
+    private readonly DesktopFormProvider _desktop;
     private readonly List<SettingsPanel> _panels;
     private readonly List<LayoutVisibility> _panelVisibilities;
     private readonly ISettingsNavigator _navigator = EtoPlatform.Current.CreateSettingsNavigator();
@@ -32,6 +33,7 @@ internal class CombinedSettingsForm : EtoDialogBase
         DesktopFormProvider desktopFormProvider, KeyboardShortcutManager ksm, CultureHelper cultureHelper,
         UpdateChecker updateChecker, ScanningContext scanningContext, EditWithController editWithController) : base(config)
     {
+        _desktop = desktopFormProvider;
         Title = UiStrings.SettingsFormTitle;
         IconName = "cog";
 
@@ -173,10 +175,13 @@ internal class CombinedSettingsForm : EtoDialogBase
 
     private void Save()
     {
+        bool naming = Config.Get(c => c.PdfSettings.ExternalNameEnabled);
         foreach (var panel in _panels)
         {
             panel.Save();
         }
+        if (naming != Config.Get(c => c.PdfSettings.ExternalNameEnabled))
+            _desktop.DesktopForm.ApplyToolbarSettings();
         _saved = true;
     }
 }

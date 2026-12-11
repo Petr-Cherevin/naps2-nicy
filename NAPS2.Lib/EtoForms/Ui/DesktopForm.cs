@@ -405,6 +405,16 @@ public abstract class DesktopForm : EtoFormBase
                 .Append(Commands.SaveOriginalPdf)
                 .Separator()
                 .Append(Commands.PdfSettings));
+        if (ShowButton(ToolbarButtons.ExternalNaming))
+        {
+            CreateToolbarButton(new ActionCommand(ToggleExternalNaming)
+            {
+                Text = ExternalNameForm.LabelFor("Обработка\nимени", "File\nnaming"),
+                ToolTip = ExternalNameForm.LabelFor("Применять обработку имени файла", "Apply external file naming"),
+                IconName = Config.Get(c => c.PdfSettings.ExternalNameEnabled) ? "naming_on" : "naming_off",
+                Enabled = !Config.AppLocked.Has(c => c.PdfSettings.ExternalNameEnabled)
+            });
+        }
         if (ShowButton(ToolbarButtons.SaveOriginalPdf))
             CreateToolbarButton(Commands.SaveOriginalPdf);
         if (ShowButton(ToolbarButtons.SaveSeparatePdfs))
@@ -762,6 +772,24 @@ public abstract class DesktopForm : EtoFormBase
             });
         // The toolbar button also shows which mode is active
         Commands.Recognize.IconName = allScans ? "text_auto_all" : withoutText ? "text_auto" : "text";
+    }
+
+    private void ToggleExternalNaming()
+    {
+        var settings = Config.Get(c => c.PdfSettings);
+        var scope = Config.Get(c => c.RememberPdfSettings) ? Config.User : Config.Run;
+        if (!settings.ExternalNameEnabled && string.IsNullOrWhiteSpace(settings.ExternalProgram))
+        {
+            using var dialog = new ExternalNameForm(Config, settings);
+            dialog.ShowModal();
+            if (!dialog.Accepted) return;
+            scope.Set(c => c.PdfSettings, dialog.ApplyTo(settings) with { ExternalNameEnabled = true });
+        }
+        else
+        {
+            scope.Set(c => c.PdfSettings.ExternalNameEnabled, !settings.ExternalNameEnabled);
+        }
+        Invoker.Current.InvokeDispatch(ApplyToolbarSettings);
     }
 
     private void SetAutoRecognize(bool auto, bool allScans)

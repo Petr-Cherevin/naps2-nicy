@@ -1,3 +1,4 @@
+using System.Threading;
 using ZXing;
 
 namespace NAPS2.Scan;
@@ -8,7 +9,8 @@ internal static class NamingQrRegions
     private const int Tile = 12;
     private const int Margin = 20;
 
-    internal static string[] Read(LuminanceSource source, BarcodeReaderGeneric reader, Action<string>? report)
+    internal static string[] Read(LuminanceSource source, BarcodeReaderGeneric reader, Action<string>? report,
+        CancellationToken token, bool firstOnly)
     {
         int cols = (source.Width + Tile - 1) / Tile, rows = (source.Height + Tile - 1) / Tile;
         var active = new bool[cols * rows];
@@ -16,6 +18,7 @@ internal static class NamingQrRegions
         for (int ty = 0; ty < rows; ty++)
         for (int tx = 0; tx < cols; tx++)
         {
+            if (tx == 0) token.ThrowIfCancellationRequested();
             int x0 = tx * Tile, y0 = ty * Tile;
             int x1 = Math.Min(x0 + Tile, source.Width), y1 = Math.Min(y0 + Tile, source.Height);
             int ink = 0, area = (x1 - x0) * (y1 - y0);
@@ -65,6 +68,7 @@ internal static class NamingQrRegions
             }
             foreach (int percent in new[] { 100, 75, 125 })
             {
+                token.ThrowIfCancellationRequested();
                 int dw = (int)Math.Round(width * percent / 100.0), dh = (int)Math.Round(height * percent / 100.0);
                 var data = percent == 100 ? crop : Resize(crop, width, height, dw, dh);
                 var gray = new RGBLuminanceSource(data, dw, dh, RGBLuminanceSource.BitmapFormat.Gray8);
@@ -72,6 +76,7 @@ internal static class NamingQrRegions
                 if (text == null) continue;
                 names.Add(text);
                 report?.Invoke($"QR: область {width}×{height}, масштаб {percent}%");
+                if (firstOnly) return [text];
                 break;
             }
         }
