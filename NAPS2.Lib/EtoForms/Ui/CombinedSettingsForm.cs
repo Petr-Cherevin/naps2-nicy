@@ -28,11 +28,13 @@ internal class CombinedSettingsForm : EtoDialogBase
     private readonly HashSet<SettingsPanel> _shownPanels = [];
     private bool _isShown;
     private bool _saved;
+    private readonly ScanningContext _scanningContext;
 
     public CombinedSettingsForm(Naps2Config config, DialogHelper dialogHelper,
         DesktopFormProvider desktopFormProvider, KeyboardShortcutManager ksm, CultureHelper cultureHelper,
         UpdateChecker updateChecker, ScanningContext scanningContext, EditWithController editWithController) : base(config)
     {
+        _scanningContext = scanningContext;
         _desktop = desktopFormProvider;
         Title = UiStrings.SettingsFormTitle;
         IconName = "cog";
@@ -180,6 +182,7 @@ internal class CombinedSettingsForm : EtoDialogBase
         {
             panel.Save();
         }
+        _scanningContext.ImageContext.Rotation = Config.RotationOptions();
         if (naming != Config.Get(c => c.PdfSettings.ExternalNameEnabled))
             _desktop.DesktopForm.ApplyToolbarSettings();
         _saved = true;

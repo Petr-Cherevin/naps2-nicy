@@ -107,6 +107,14 @@ public class PdfExporter
                     // rather than rasterize that, rely on the pdf to do the skew transform, which should render better at
                     // different scaling.
                     bool passthrough = IsPdfStorage(image.Storage) && image.TransformState == TransformState.Empty;
+                    if (IsPdfStorage(image.Storage) && image.ImageContext.Rotation?.Preserve == true &&
+                        image.TransformState.Transforms is [RotationTransform rotation] &&
+                        Math.Abs(Math.IEEERemainder(rotation.Angle, 360)) < 45 &&
+                        GetPdfPageTextKind(image) == PdfPageTextKind.HiddenOverScan)
+                    {
+                        pageState.PdfRotation = rotation.Angle;
+                        passthrough = true;
+                    }
                     if (ocrEngine != null)
                     {
                         bool hasOcrResult =
@@ -118,6 +126,7 @@ public class PdfExporter
                             // replace that with our own OCR. So rather than passing through the original page (with
                             // its original text), we export the scanned image like any other image.
                             passthrough = false;
+                            pageState.PdfRotation = 0;
                         }
                         // If we're only using existing OCR results, we can't start OCR for anything else
                         pageState.SkipOcr = exportParams.OcrScope == PdfOcrScope.CachedOnly && !hasOcrResult;
@@ -279,6 +288,20 @@ public class PdfExporter
     private void CopyPage(Pdfium.PdfDocument destDoc, Pdfium.PdfDocument sourceDoc, PageExportState state)
     {
         destDoc.ImportPages(sourceDoc, "1", state.PageIndex);
+        if (state.PdfRotation == 0) return;
+        using var page = destDoc.GetPage(state.PageIndex);
+        var box = page.BoundingBox;
+        float cx = (box.Left + box.Right) / 2, cy = (box.Bottom + box.Top) / 2;
+        double radians = -state.PdfRotation * Math.PI / 180;
+        float cos = (float)Math.Cos(radians), sin = (float)Math.Sin(radians);
+        var rotation = new PdfMatrix(cos, sin, -sin, cos, cx - cos * cx + sin * cy, cy - sin * cx - cos * cy);
+        for (int i = 0; i < page.ObjectCount; i++)
+        {
+            using var obj = page.GetObject(i);
+            obj.Matrix = obj.Matrix.Then(rotation);
+        }
+        page.GenerateContent();
+        state.Image.ImageContext.Rotation?.Report($"PDF: поворот вместе со слоем OCR, {state.PdfRotation:F2}°");
     }
 
     private static PdfDocument InitializeDocument(PdfExportParams exportParams)
@@ -326,13 +349,63 @@ public class PdfExporter
     private PageExportState RenderStep(PageExportState state)
     {
         if (state.CancelToken.IsCancellationRequested) return state;
-        state.Embedder = GetRenderedImageOrDirectJpegEmbedder(state);
+        var image = state.Image;
+        state.ExportMetadata = image.Metadata;
+        if (image.ImageContext.Rotation is { } options &&
+            image.TransformState.Transforms.Any(t => t is RotationTransform))
+        {
+            if (options.Preserve && image.TransformState.Transforms is [RotationTransform rotation] &&
+                !IsPdfStorage(image.Storage))
+            {
+                using var original = image.WithNoTransforms();
+                state.PdfRotation = rotation.Angle;
+                state.ExportMetadata = image.Metadata with { Lossless = true };
+                state.Embedder = GetRenderedImageOrDirectJpegEmbedder(original, state.ExportMetadata);
+                options.Report($"PDF: поворот {rotation.Angle:F2}° без пересчёта пикселей");
+                return state;
+            }
+            string reason = !options.Preserve ? "настройка отключена" :
+                IsPdfStorage(image.Storage) ? "составная страница PDF или замена OCR" : "другие изменения страницы";
+            options.Report($"PDF: растровый поворот — {reason}");
+            state.ExportMetadata = RotationMetadata(image, options);
+        }
+        state.Embedder = GetRenderedImageOrDirectJpegEmbedder(image, state.ExportMetadata);
         return state;
     }
 
-    private IEmbedder GetRenderedImageOrDirectJpegEmbedder(PageExportState state)
+    private static ImageMetadata RotationMetadata(ProcessedImage image, RotationOptions settings)
     {
-        if (state.Image.IsUntransformedJpegFile(out var jpegPath))
+        var metadata = image.Metadata;
+        if (metadata.Lossless || settings.Compression == 3)
+        {
+            settings.Report("PDF: сжатие без потерь");
+            return metadata with { Lossless = true };
+        }
+        int quality = metadata.Quality;
+        if (quality <= 0 && image.Storage is ImageFileStorage file &&
+            ImageContext.GetFileFormatFromExtension(file.FullPath) == ImageFileFormat.Jpeg)
+        {
+            using var input = File.OpenRead(file.FullPath);
+            quality = JpegQuality.Estimate(input, settings.Report);
+        }
+        if (quality <= 0)
+        {
+            quality = settings.Fallback;
+            settings.Report($"JPEG: резервное качество {quality}");
+        }
+        int target = settings.Compression switch
+        {
+            1 => Math.Min(100, quality + 2),
+            2 => settings.Quality,
+            _ => quality
+        };
+        settings.Report($"PDF: качество JPEG {quality} → {target}");
+        return metadata with { Quality = target };
+    }
+
+    private static IEmbedder GetRenderedImageOrDirectJpegEmbedder(ProcessedImage image, ImageMetadata metadata)
+    {
+        if (image.IsUntransformedJpegFile(out var jpegPath))
         {
             // Special case if we have an un-transformed JPEG - just use the original file instead of re-encoding
             using var fileStream = new FileStream(jpegPath, FileMode.Open, FileAccess.Read);
@@ -344,7 +417,7 @@ public class PdfExporter
                 return new DirectJpegEmbedder(jpegHeader, jpegPath);
             }
         }
-        return new RenderedImageEmbedder(state.Image.Render(), state.Image.Metadata);
+        return new RenderedImageEmbedder(image.Render(), metadata);
     }
 
     private PageExportState WriteToPdfSharpStep(PageExportState state)
@@ -352,8 +425,8 @@ public class PdfExporter
         if (state.CancelToken.IsCancellationRequested) return state;
         lock (state.Document)
         {
-            var exportFormat = state.Embedder!.PrepareForExport(state.Image.Metadata);
-            DrawImageOnPage(state.Page, state.Embedder, state.Image.Metadata.PageSize, exportFormat, state.Compat);
+            var exportFormat = state.Embedder!.PrepareForExport(state.ExportMetadata);
+            DrawImageOnPage(state.Page, state.Embedder, state.Image.Metadata.PageSize, exportFormat, state.Compat, state.PdfRotation);
             if (state.OcrTask?.Result != null)
             {
                 DrawOcrTextOnPage(state.Page, state.OcrTask.Result, state.GlyphlessFont.Value);
@@ -432,7 +505,7 @@ public class PdfExporter
             state.OcrTask = Task.FromResult<OcrResult?>(cached);
             return state;
         }
-        var ext = state.Embedder!.OriginalFileFormat == ImageFileFormat.Png ? ".png" : ".jpg";
+        var ext = state.Embedder!.OriginalFileFormat == ImageFileFormat.Png || state.PdfRotation != 0 ? ".png" : ".jpg";
         string ocrTempFilePath = Path.Combine(_scanningContext.TempFolderPath, Path.GetRandomFileName() + ext);
         if (!_scanningContext.OcrRequestQueue.HasCachedResult(state.OcrEngine!, state.Image, state.OcrParams!))
         {
@@ -441,7 +514,13 @@ public class PdfExporter
             // ownership and guarantees its eventual deletion.
             // TODO: If the image has transforms and we're saving as JPEG, we should cache to avoid double-rendering
             using var fileStream = new FileStream(ocrTempFilePath, FileMode.Create, FileAccess.Write);
-            state.Embedder.CopyToStream(fileStream);
+            if (state.PdfRotation != 0)
+            {
+                // OCR coordinates refer to the displayed, already rotated page.
+                using var rotated = state.Image.Render();
+                rotated.Save(fileStream, ImageFileFormat.Png);
+            }
+            else state.Embedder.CopyToStream(fileStream);
         }
 
         // Start OCR
@@ -624,7 +703,7 @@ public class PdfExporter
     }
 
     private void DrawImageOnPage(PdfPage page, IEmbedder embedder, PageSize? pageSize, ImageExportFormat exportFormat,
-        PdfCompat compat)
+        PdfCompat compat, double rotation)
     {
         using var xImage = XImage.FromImageSource(new ImageSource(embedder, exportFormat));
         if (compat != PdfCompat.Default)
@@ -632,9 +711,16 @@ public class PdfExporter
             xImage.Interpolate = false;
         }
         var (realWidth, realHeight) = GetRealSize(embedder, pageSize);
-        page.Width = realWidth;
-        page.Height = realHeight;
+        bool swap = rotation is > 45 and < 135 or > 225 and < 315;
+        page.Width = swap ? realHeight : realWidth;
+        page.Height = swap ? realWidth : realHeight;
         using XGraphics gfx = XGraphics.FromPdfPage(page);
+        if (rotation != 0)
+        {
+            gfx.TranslateTransform(page.Width.Point / 2, page.Height.Point / 2);
+            gfx.RotateTransform(rotation);
+            gfx.TranslateTransform(-realWidth / 2, -realHeight / 2);
+        }
         gfx.DrawImage(xImage, 0, 0, realWidth, realHeight);
     }
 
@@ -707,6 +793,8 @@ public class PdfExporter
             Compat = compat;
         }
 
+        public double PdfRotation { get; set; }
+        public ImageMetadata ExportMetadata { get; set; } = null!;
         public ProcessedImage Image { get; }
         public int PageIndex { get; }
 

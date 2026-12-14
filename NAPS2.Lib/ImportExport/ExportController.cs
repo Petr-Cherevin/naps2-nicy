@@ -31,13 +31,13 @@ public class ExportController : IExportController
 
     internal Action<string> WriteNamingLog { get; init; } = Log.Info;
 
+    private PdfDestination Destination => new(_config, _dialogHelper);
     private bool _savingOriginal;
 
     public async Task<bool> SaveOriginalPdf(ISaveNotify notify)
     {
         if (_savingOriginal || _imageList.Images.IsEmpty) return false;
         _savingOriginal = true;
-        string? temp = null;
         try
         {
             UiImageList.StateToken state;
@@ -53,17 +53,22 @@ public class ExportController : IExportController
             }
             using var pages = snapshots;
             if (path == null && !_dialogHelper.PromptToSavePdf(null, out path)) return false;
-            path = Path.GetFullPath(path!);
-            temp = Path.Combine(Path.GetDirectoryName(path)!, $".naps2-{Guid.NewGuid():N}.pdf");
-            var result = await RunSavePdfOperation(temp, pages, literalSinglePdf: true);
-            lock (_imageList)
+            bool Commit(string temp, string destination)
             {
-                if (!result.Success || generation != _imageList.DocumentGeneration) return false;
-                File.Move(temp, path, overwrite: true);
-                _imageList.MarkSaved(state, pages);
-                _imageList.OriginalPdfPath = path;
+                lock (_imageList)
+                {
+                    if (generation != _imageList.DocumentGeneration) return false;
+                    File.Move(temp, destination, overwrite: true);
+                    _imageList.MarkSaved(state, pages);
+                    _imageList.OriginalPdfPath = destination;
+                    return true;
+                }
             }
-            notify.PdfSaved([path]);
+            var result = await RunSavePdfOperation(path!, pages,
+                saveParams: new SaveParams { OverwriteMode = OverwriteMode.Confirmed },
+                literalSinglePdf: true, commit: Commit);
+            if (!result.Success) return false;
+            notify.PdfSaved(result.SavedPaths);
             return true;
         }
         catch (OperationCanceledException)
@@ -79,11 +84,7 @@ public class ExportController : IExportController
         finally
         {
             _savingOriginal = false;
-            if (temp != null)
-            {
-                try { File.Delete(temp); }
-                catch (Exception ex) { Log.ErrorException("Temporary PDF cleanup failed", ex); }
-            }
+
         }
     }
 
@@ -191,24 +192,32 @@ public class ExportController : IExportController
             if (!(settings.SkipSavePrompt && Path.IsPathFullyQualified(configured ?? "")) &&
                 !_dialogHelper.ChoosePdfFolder(configured, out folder)) return false;
 
-            Directory.CreateDirectory(folder!);
-            staging = Directory.CreateDirectory(Path.Combine(folder!, ".naps2-" + Guid.NewGuid().ToString("N")));
-            string temp = Path.Combine(staging.FullName, "document.pdf");
+            if (UseDocumentInput()) staging = Directory.CreateTempSubdirectory("naps2-");
             for (int i = 0; i < selection.Count; i++)
             {
                 ProcessedImage[] page = [snapshots[i]];
-                if (!(await RunSavePdfOperation(temp, page)).Success) return false;
+                string? temp = staging == null ? null : Path.Combine(staging.FullName, "document.pdf");
+                if (temp != null && !(await RunSavePdfOperation(temp, page)).Success) return false;
                 string batchPage = $"Страница {i + 1} из {selection.Count}";
-                var suggested = await PdfName(page, [selection[i]], extract, UseDocumentInput() ? temp : null,
+                var suggested = await PdfName(page, [selection[i]], extract, temp,
                     batchPage);
                 var leaf = Path.GetFileName(suggested);
                 if (string.IsNullOrWhiteSpace(leaf)) leaf = UiStrings.ScanFileName;
                 if (!leaf.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)) leaf += ".pdf";
                 using var name = _nameManager.Reserve(Path.Combine(folder!, leaf), context);
-                File.Move(temp, name.Name);
+                string? saved;
+                if (temp != null)
+                    saved = await Destination.WriteAsync(name.Name, null, prepared: temp, overwrite: false);
+                else
+                {
+                    var result = await RunSavePdfOperation(name.Name, page, saveParams: new SaveParams
+                        { OverwriteMode = OverwriteMode.Never }, literalSinglePdf: true);
+                    saved = result.Success ? result.SavedPaths.Single() : null;
+                }
+                if (saved == null) return false;
                 if (settings.ExternalNameEnabled && settings.ExternalInput == "qr")
-                    WriteNamingLog($"{batchPage} — Сохранено: {Path.GetFileName(name.Name)}");
-                written.Add(name.Name);
+                    WriteNamingLog($"{batchPage} — Сохранено: {Path.GetFileName(saved)}");
+                written.Add(saved);
             }
             return true;
         }
@@ -286,20 +295,9 @@ public class ExportController : IExportController
                     Numbering = automatic ? Numbering.OnConflict : Numbering.Placeholder };
                 using var reservation = _nameManager.Reserve(path!, context);
                 var destination = Path.GetFullPath(reservation.Name);
-                var directory = Path.GetDirectoryName(destination)!;
-                Directory.CreateDirectory(directory);
-                var staging = Path.Combine(directory, Path.GetRandomFileName());
-                try
-                {
-                    // Cross-volume moves may copy. Only the completed local file gets the final name.
-                    await Task.Run(() => File.Move(temp, staging));
-                    File.Move(staging, destination, !automatic);
-                }
-                finally
-                {
-                    File.Delete(staging);
-                }
-                savedPaths.Add(destination);
+                var saved = await Destination.WriteAsync(destination, null, prepared: temp, overwrite: !automatic);
+                if (saved == null) return false;
+                savedPaths.Add(saved);
             }
             CompletePdfSave(state, images, savedPaths, capture?.DocumentGeneration);
             if (action != DocumentAction.Extract) MaybeDeleteAfterSaving(selection);
@@ -519,9 +517,11 @@ public class ExportController : IExportController
 
     private async Task<(bool Success, IReadOnlyList<string> SavedPaths)> RunSavePdfOperation(string filename,
         IList<ProcessedImage> images, EmailMessage? emailMessage = null, SaveParams? saveParams = null,
-        bool literalSinglePdf = false)
+        bool literalSinglePdf = false, Func<string, string, bool>? commit = null)
     {
         var op = _operationFactory.Create<SavePdfOperation>();
+        if (saveParams != null) op.Destination = Destination;
+        op.Commit = commit;
 
         // If automatic OCR is off, we still pass the OCR params so that pages the user has explicitly run OCR for get
         // their text, but the scope prevents OCR from being run for anything else

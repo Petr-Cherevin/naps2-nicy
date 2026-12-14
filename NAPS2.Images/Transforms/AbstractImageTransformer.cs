@@ -31,6 +31,15 @@ internal abstract class AbstractImageTransformer<TImage> where TImage : IMemoryI
             case SharpenTransform sharpenTransform:
                 return PerformTransform(image, sharpenTransform);
             case RotationTransform rotationTransform:
+                if (ImageContext.Rotation is { Method: > 0 } options &&
+                    Math.Abs(Math.IEEERemainder(rotationTransform.Angle, 90)) >= RotationTransform.TOLERANCE)
+                {
+                    var rotated = (TImage)RotationFilter.Apply(image, rotationTransform.Angle, options.Method);
+                    OptimizePixelFormat(image, ref rotated);
+                    image.Dispose();
+                    return rotated;
+                }
+                ImageContext.Rotation?.Report($"Поворот {rotationTransform.Angle:F2}°, стандартный NAPS2");
                 return PerformTransform(image, rotationTransform);
             case CropTransform cropTransform:
                 return PerformTransform(image, cropTransform);

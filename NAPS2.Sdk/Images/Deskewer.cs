@@ -28,9 +28,14 @@ internal static class Deskewer
     private const double CLUSTER_TARGET_SPREAD = 2.01;
     private const double IGNORE_EDGE_FRACTION = 0.01;
 
-    public static RotationTransform GetDeskewTransform(IMemoryImage image) => new RotationTransform(-GetSkewAngle(image));
+    public static RotationTransform GetDeskewTransform(IMemoryImage image, bool? precise = null)
+    {
+        double skew = GetSkewAngle(image, precise ?? image.ImageContext.Rotation?.Precise == true);
+        image.ImageContext.Rotation?.Report($"Перекос страницы {skew:F2}°");
+        return new RotationTransform(-skew);
+    }
         
-    public static double GetSkewAngle(IMemoryImage image)
+    public static double GetSkewAngle(IMemoryImage image, bool precise = false)
     {
         using var pixelReader = new BitPixelReader(image);
 
@@ -43,8 +48,7 @@ internal static class Deskewer
 
         var sinCos = PrecalculateSinCos();
 
-        // TODO: Consider reducing the precision of distance or angle,
-        // TODO: possibly with a second pass to restore precision.
+
         int dCount = 2 * (w + h);
         int[,] scores = new int[dCount, ANGLE_STEPS];
 
@@ -74,7 +78,39 @@ internal static class Deskewer
             // Could not find a consistent skew angle
             return 0;
         }
-        return cluster.Sum() / cluster.Length;
+        double coarse = cluster.Average();
+        return precise ? Refine(pixelReader, w, h, yOffset, coarse) : coarse;
+    }
+
+    private static double Refine(BitPixelReader reader, int width, int height, int margin, double coarse)
+    {
+        // Compare projection peaks near the coarse angle. Fractional bins avoid bias
+        // towards exactly horizontal rows when the tilt is less than one pixel.
+        const int steps = 41;
+        var scores = new double[steps][];
+        var slopes = new double[steps];
+        double start = Math.Round(coarse, 2) - 0.20;
+        for (int i = 0; i < steps; i++)
+        {
+            scores[i] = new double[height + width * 2 + 1];
+            slopes[i] = Math.Tan((start + i * 0.01) * Math.PI / 180);
+        }
+        for (int y = margin + 1; y < height - 1 - margin; y++)
+        for (int x = 1; x < width - 1; x++)
+        {
+            if (!reader[y, x] || reader[y + 1, x]) continue;
+            for (int i = 0; i < steps; i++)
+            {
+                double position = y + width - x * slopes[i];
+                int bin = (int)position;
+                double fraction = position - bin;
+                scores[i][bin] += 1 - fraction;
+                scores[i][bin + 1] += fraction;
+            }
+        }
+        var best = Enumerable.Range(0, steps).OrderByDescending(i => scores[i].Sum(v => v * v))
+            .ThenBy(i => Math.Abs(i - steps / 2)).First();
+        return Math.Max(ANGLE_MIN, Math.Min(ANGLE_MAX, Math.Round(start + best * 0.01, 2)));
     }
 
     private static double[] ClusterAngles(double[] angles)

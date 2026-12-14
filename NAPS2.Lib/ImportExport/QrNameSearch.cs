@@ -96,6 +96,17 @@ internal static class QrNameSearch
                 using var rendered = snapshot.Render();
                 token.ThrowIfCancellationRequested();
                 var codes = BarcodeDetector.ReadNamingQrCodes(rendered, details.Add, token, firstOnly).ToArray();
+                var transforms = snapshot.TransformState.Transforms;
+                // Undo only the final rotation. Never bypass redactions or crops.
+                if (codes.Length == 0 && transforms.LastOrDefault() is RotationTransform)
+                {
+                    token.ThrowIfCancellationRequested();
+                    details.Add("QR: повторный поиск до поворота");
+                    using var before = snapshot.WithTransformState(new TransformState(transforms.RemoveAt(transforms.Count - 1)));
+                    using var original = before.Render();
+                    token.ThrowIfCancellationRequested();
+                    codes = BarcodeDetector.ReadNamingQrCodes(original, details.Add, token, firstOnly).ToArray();
+                }
                 details.Add($"QR: время обработки страницы {timer.ElapsedMilliseconds} мс");
                 return (codes, details);
             }, token).ConfigureAwait(false);

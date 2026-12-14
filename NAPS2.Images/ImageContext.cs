@@ -7,6 +7,8 @@ namespace NAPS2.Images;
 
 public abstract class ImageContext
 {
+    internal RotationOptions? Rotation { get; set; }
+
     public static ImageFileFormat GetFileFormatFromExtension(string path)
     {
         return Path.GetExtension(path).ToLowerInvariant() switch

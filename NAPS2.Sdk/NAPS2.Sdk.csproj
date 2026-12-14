@@ -18,6 +18,10 @@
     <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="Images/JpegTables.gz" LogicalName="NAPS2.JpegTables.gz" />
+  </ItemGroup>
+
   <Import Project="..\NAPS2.Setup\targets\CommonTargets.targets" />
   <Import Project="..\NAPS2.Setup\targets\SdkUsers.targets" />
   <Import Project="..\NAPS2.Setup\targets\SdkPackageTargets.targets" />

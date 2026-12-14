@@ -53,7 +53,8 @@ public class ImageImporter
                     {
                         if (progress.IsCancellationRequested) return;
 
-                        bool lossless = frame.OriginalFileFormat is ImageFileFormat.Bmp or ImageFileFormat.Png;
+                        bool lossless = frame.OriginalFileFormat is ImageFileFormat.Bmp or ImageFileFormat.Png ||
+                            (frame.OriginalFileFormat == ImageFileFormat.Tiff && _scanningContext.ImageContext.Rotation != null);
                         var image = _scanningContext.CreateProcessedImage(
                             frame.OriginalFileFormat == ImageFileFormat.Jpeg &&
                             (input.Stream == null || input.Stream.CanSeek)

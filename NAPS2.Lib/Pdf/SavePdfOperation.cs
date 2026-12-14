@@ -26,6 +26,9 @@ internal class SavePdfOperation : OperationBase
         AllowBackground = true;
     }
 
+    internal PdfDestination? Destination { get; set; }
+    internal Func<string, string, bool>? Commit { get; set; }
+
     private readonly List<string> _savedPaths = [];
     public IReadOnlyList<string> SavedPaths => _savedPaths;
     public string? FirstFileSaved => _savedPaths.FirstOrDefault();
@@ -119,9 +122,8 @@ internal class SavePdfOperation : OperationBase
                             InvokeStatusChanged();
                         }
                     }) : null, CancelToken);
-                    result = await RunWithRetry(async () =>
-                            await WaitForFileNotInUse(currentFileName) &&
-                            await _pdfExporter.Export(currentFileName, imagesForFile,
+                    Task<bool> ExportTo(string target) =>
+                            _pdfExporter.Export(target, imagesForFile,
                                 new PdfExportParams(pdfSettings.Metadata.Substitute(_nameManager, context.DateTime),
                                     pdfSettings.Encryption, pdfSettings.Compat, pdfSettings.Compression)
                                 {
@@ -155,8 +157,16 @@ internal class SavePdfOperation : OperationBase
                                                 : $"PDF OCR: {done} of {total}";
                                         ReportPdfProgress();
                                     }
-                                }),
-                        GetSaveErrorMessage);
+                                });
+                    result = await RunWithRetry(async () =>
+                    {
+                        if (Destination == null)
+                            return await WaitForFileNotInUse(currentFileName) && await ExportTo(currentFileName);
+                        var written = await Destination.WriteAsync(currentFileName, ExportTo, CancelToken, overwrite: saveParams.OverwriteMode != OverwriteMode.Never, commit: Commit);
+                        if (written == null) return false;
+                        currentFileName = written;
+                        return true;
+                    }, GetSaveErrorMessage);
                     if (!result)
                     {
                         break;

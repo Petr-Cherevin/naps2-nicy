@@ -171,7 +171,7 @@ internal class RemotePostProcessor : IRemotePostProcessor
 
         if (options.AutoDeskew)
         {
-            page.AddTransform(Deskewer.GetDeskewTransform(page.GetRendered(TransformState.Empty)));
+            page.AddTransform(Deskewer.GetDeskewTransform(page.GetRendered(TransformState.Empty), options.PreciseDeskew));
         }
 
         if (options.AutoCrop)

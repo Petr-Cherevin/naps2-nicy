@@ -136,6 +136,8 @@ public class ScanOptions
     /// </summary>
     public bool AutoDeskew { get; set; }
 
+    public bool PreciseDeskew { get; set; }
+
     /// <summary>
     /// Whether scanned images should be automatically cropped to the page, if the scan area is larger than the page.
     /// If AutoDeskew is true, deskewing happens first.

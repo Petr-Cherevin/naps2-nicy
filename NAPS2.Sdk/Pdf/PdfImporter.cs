@@ -115,7 +115,7 @@ public class PdfImporter
         if (storage != null)
         {
             var pageSize = new PageSize((decimal) page.Width / 72, (decimal) page.Height / 72, PageSizeUnit.Inch);
-            var image = _scanningContext.CreateProcessedImage(storage, false, -1, pageSize);
+            var image = ImportScan(page, storage, pageSize);
             return ImportPostProcessor.AddPostProcessingData(
                 image,
                 storage,
@@ -125,6 +125,34 @@ public class PdfImporter
         }
 
         return ExportRawPdfPage(page, importParams);
+    }
+
+    private ProcessedImage ImportScan(PdfPage page, IMemoryImage scan, PageSize pageSize)
+    {
+        var settings = _scanningContext.ImageContext.Rotation;
+        if (settings == null) return _scanningContext.CreateProcessedImage(scan, false, -1, pageSize);
+        using var obj = PdfiumImageExtractor.GetSingleImageObject(page, false);
+        if (obj == null || !obj.HasImageFilters("DCTDecode"))
+            return _scanningContext.CreateProcessedImage(scan, true, -1, pageSize);
+
+        var bytes = obj.GetImageDataRaw();
+        using var stream = new MemoryStream(bytes);
+        var header = JpegFormatHelper.ReadHeader(stream);
+        // Keep the embedded bytes only when they represent the entire displayed page.
+        // PDFs frequently override (or omit) the JPEG's own DPI.
+        if (page.Rotation == 0 && !obj.HasTransparency && obj.ImageMetadata.Colorspace == Colorspace.DeviceRgb &&
+            header is { IsBaseline: true, NumComponents: 3 } && header.Width == scan.Width && header.Height == scan.Height &&
+            Math.Abs(header.HorizontalDpi - scan.HorizontalResolution) <= 1 &&
+            Math.Abs(header.VerticalDpi - scan.VerticalResolution) <= 1 &&
+            _scanningContext.FileStorageManager is { } files)
+        {
+            string path = files.NextFilePath() + ".jpg";
+            File.WriteAllBytes(path, bytes);
+            return _scanningContext.CreateProcessedImage(new ImageFileStorage(path), false, -1, pageSize);
+        }
+        stream.Position = 0;
+        int quality = JpegQuality.Estimate(stream, settings.Report);
+        return _scanningContext.CreateProcessedImage(scan, false, quality > 0 ? quality : settings.Fallback, pageSize);
     }
 
     private ProcessedImage ExportRawPdfPage(PdfPage page, ImportParams importParams)

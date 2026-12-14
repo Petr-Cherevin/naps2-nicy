@@ -296,6 +296,7 @@ internal class ScanPerformer : IScanPerformer
             Dpi = scanProfile.Resolution.Dpi,
             Quality = scanProfile.Quality,
             AutoDeskew = scanProfile.AutoDeskew,
+            PreciseDeskew = _config.Get(c => c.PreciseDeskew),
             AutoCrop = scanProfile.AutoCrop,
             CorrectionMode = scanProfile.DocumentCorrection ? CorrectionMode.Document : CorrectionMode.None,
             RotateDegrees = scanProfile.RotateDegrees,

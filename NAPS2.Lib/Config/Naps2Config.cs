@@ -17,6 +17,12 @@ namespace NAPS2.Config;
 /// </summary>
 public class Naps2Config : ScopedConfig<CommonConfig>
 {
+    internal RotationOptions RotationOptions() => new(
+        Math.Clamp(Get(c => c.RotationMethod), 0, 3), Get(c => c.PreciseDeskew),
+        Get(c => c.PreservePdfPixels), Math.Clamp(Get(c => c.RotationCompression), 0, 3),
+        Math.Clamp(Get(c => c.RotationQuality), 1, 100), Math.Clamp(Get(c => c.ImportedQuality), 1, 100),
+        Log.Info);
+
     public static Naps2Config Stub() =>
         new(
             ConfigScope.Memory<CommonConfig>(),

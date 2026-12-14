@@ -115,6 +115,13 @@ public class CommonConfig
     [User]
     public RedactionOutlineMode RedactionOutlineMode { get; set; } = RedactionOutlineMode.DuringDrag;
 
+    [User] public int RotationMethod { get; set; } = 2;
+    [User] public bool PreciseDeskew { get; set; } = true;
+    [User] public bool PreservePdfPixels { get; set; } = true;
+    [User] public int RotationCompression { get; set; }
+    [User] public int RotationQuality { get; set; } = 90;
+    [User] public int ImportedQuality { get; set; } = 87;
+
     [User]
     public DateTime? FirstRunDate { get; set; }
 

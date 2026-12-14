@@ -42,6 +42,7 @@ public class GuiModule : Module
         builder.RegisterBuildCallback(ctx =>
         {
             var scanningContext = ctx.Resolve<ScanningContext>();
+            scanningContext.ImageContext.Rotation = ctx.Resolve<Naps2Config>().RotationOptions();
             scanningContext.FileStorageManager = ctx.Resolve<FileStorageManager>();
             scanningContext.OcrEngine = ctx.Resolve<IOcrEngine>();
         });
