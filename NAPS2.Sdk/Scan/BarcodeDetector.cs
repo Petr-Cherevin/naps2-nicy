@@ -57,6 +57,10 @@ internal static class BarcodeDetector
         }
 
         token.ThrowIfCancellationRequested();
+        var recovered = NamingQrGrid.Read(source, reader.Options, report, token, firstOnly);
+        if (recovered.Length > 0) return recovered;
+
+        token.ThrowIfCancellationRequested();
         var regions = NamingQrRegions.Read(source, reader, report, token, firstOnly);
         if (regions.Length > 0) return regions;
 

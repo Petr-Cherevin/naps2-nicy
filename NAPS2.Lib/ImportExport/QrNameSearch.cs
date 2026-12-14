@@ -91,10 +91,12 @@ internal static class QrNameSearch
         {
             return await Task.Run(() =>
             {
+                var timer = System.Diagnostics.Stopwatch.StartNew();
                 var details = new List<string>();
                 using var rendered = snapshot.Render();
                 token.ThrowIfCancellationRequested();
                 var codes = BarcodeDetector.ReadNamingQrCodes(rendered, details.Add, token, firstOnly).ToArray();
+                details.Add($"QR: время обработки страницы {timer.ElapsedMilliseconds} мс");
                 return (codes, details);
             }, token).ConfigureAwait(false);
         }
