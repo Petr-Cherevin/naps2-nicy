@@ -5,6 +5,8 @@ namespace NAPS2.Pdf;
 /// </summary>
 public record PdfExportParams
 {
+    internal Action<int, PdfEncodingInfo?>? EncodingReported { get; init; }
+
     public PdfExportParams()
     {
     }

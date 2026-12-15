@@ -10,6 +10,24 @@ public class UiImage : IDisposable
     private IMemoryImage? _thumbnail;
     private TransformState? _thumbnailTransformState;
     private bool _saved;
+    private EncodingResult? _encoding;
+    internal sealed record EncodingResult(Pdf.PdfEncodingInfo? Info, RotationOptions? Settings);
+    internal RotationOptions? RotationSettings => _processedImage.ImageContext.Rotation;
+
+    internal EncodingResult? LastEncoding
+    {
+        get { lock (this) return _encoding; }
+    }
+
+    internal bool ConfirmEncoding(ProcessedImage exported, Pdf.PdfEncodingInfo? info, RotationOptions? settings)
+    {
+        lock (this)
+        {
+            if (IsDisposed || !_processedImage.Equals(exported) || Metadata != exported.Metadata) return false;
+            _encoding = new EncodingResult(info, settings);
+            return true;
+        }
+    }
 
     public UiImage(ProcessedImage image, bool useThumbnail = true)
     {
@@ -102,6 +120,7 @@ public class UiImage : IDisposable
                 _thumbnail = prerenderedThumbnail;
                 _thumbnailTransformState = _processedImage.TransformState;
             }
+            _encoding = null;
             _saved = false;
         }
         ThumbnailInvalidated?.Invoke(this, EventArgs.Empty);
@@ -120,6 +139,7 @@ public class UiImage : IDisposable
                 return;
             }
             _processedImage = _processedImage.WithTransformState(newTransformState, true);
+            _encoding = null;
             _saved = false;
         }
         ThumbnailInvalidated?.Invoke(this, EventArgs.Empty);
@@ -134,6 +154,7 @@ public class UiImage : IDisposable
                 return;
             }
             _processedImage = _processedImage.WithMetadata(metadata, true);
+            _encoding = null;
             _saved = false;
         }
         ThumbnailInvalidated?.Invoke(this, EventArgs.Empty);
@@ -146,6 +167,7 @@ public class UiImage : IDisposable
             _processedImage.Dispose();
             _processedImage = newImage;
             _thumbnailTransformState = null;
+            _encoding = null;
             _saved = false;
         }
         ThumbnailInvalidated?.Invoke(this, EventArgs.Empty);
@@ -160,6 +182,7 @@ public class UiImage : IDisposable
                 return;
             }
             _processedImage = _processedImage.WithNoTransforms(true);
+            _encoding = null;
             _saved = false;
         }
         ThumbnailInvalidated?.Invoke(this, EventArgs.Empty);

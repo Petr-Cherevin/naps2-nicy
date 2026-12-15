@@ -70,6 +70,9 @@ public class UiImageList
 
     public void ClearUndoStack() => _undoStack.ClearBoth();
 
+    internal event Action? EncodingChanged;
+    internal void RefreshEncodings() => EncodingChanged?.Invoke();
+
     public event EventHandler? SelectionChanged;
 
     public event EventHandler<ImageListEventArgs>? ImagesUpdated;

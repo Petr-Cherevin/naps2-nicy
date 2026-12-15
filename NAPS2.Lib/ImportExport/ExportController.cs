@@ -217,6 +217,7 @@ public class ExportController : IExportController
                 if (saved == null) return false;
                 if (settings.ExternalNameEnabled && settings.ExternalInput == "qr")
                     WriteNamingLog($"{batchPage} — Сохранено: {Path.GetFileName(saved)}");
+                if (temp != null) ConfirmEncoding(page[0]);
                 written.Add(saved);
             }
             return true;
@@ -297,6 +298,7 @@ public class ExportController : IExportController
                 var destination = Path.GetFullPath(reservation.Name);
                 var saved = await Destination.WriteAsync(destination, null, prepared: temp, overwrite: !automatic);
                 if (saved == null) return false;
+                foreach (var snapshot in groups[i]) ConfirmEncoding(snapshot);
                 savedPaths.Add(saved);
             }
             CompletePdfSave(state, images, savedPaths, capture?.DocumentGeneration);
@@ -522,6 +524,14 @@ public class ExportController : IExportController
         var op = _operationFactory.Create<SavePdfOperation>();
         if (saveParams != null) op.Destination = Destination;
         op.Commit = commit;
+        // A temporary document sent for naming is not yet a user-visible save.
+        if (emailMessage == null)
+            op.PageWritten = (image, info) =>
+            {
+                if (!_snapshotPages.TryGetValue(image, out var page)) return;
+                page.Result = info;
+                if (saveParams != null) ConfirmEncoding(image);
+            };
 
         // If automatic OCR is off, we still pass the OCR params so that pages the user has explicitly run OCR for get
         // their text, but the scope prevents OCR from being run for anything else
@@ -556,9 +566,31 @@ public class ExportController : IExportController
         }
     }
 
+    private sealed class SnapshotPage(UiImage page, RotationOptions? settings)
+    {
+        public UiImage Page { get; } = page;
+        public RotationOptions? Settings { get; } = settings;
+        public PdfEncodingInfo? Result { get; set; }
+    }
+
+    // Clones of the same source can occur twice in the list. Track each save snapshot by identity.
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<ProcessedImage, SnapshotPage> _snapshotPages = new();
+
+    private void ConfirmEncoding(ProcessedImage snapshot)
+    {
+        if (_snapshotPages.TryGetValue(snapshot, out var page) &&
+            page.Page.ConfirmEncoding(snapshot, page.Result, page.Settings))
+            _imageList.RefreshEncodings();
+    }
+
     private DisposableList<ProcessedImage> GetSnapshots(IEnumerable<UiImage> uiImages)
     {
-        return uiImages.Select(x => x.GetClonedImage()).ToDisposableList();
+        return uiImages.Select(x =>
+        {
+            var snapshot = x.GetClonedImage();
+            _snapshotPages.Add(snapshot, new SnapshotPage(x, snapshot.ImageContext.Rotation));
+            return snapshot;
+        }).ToDisposableList();
     }
 
     private void MaybeDeleteAfterSaving(ICollection<UiImage> uiImages)

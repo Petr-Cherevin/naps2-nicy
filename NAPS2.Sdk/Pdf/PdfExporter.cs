@@ -99,7 +99,7 @@ public class PdfExporter
                 {
                     var pageState = new PageExportState(
                         image, pageIndex++, document, document.AddPage(), glyphlessFont, ocrEngine, ocrParams,
-                        IncrementProgress, progress.CancelToken, exportParams.Compat);
+                        IncrementProgress, progress.CancelToken, exportParams.Compat) { ReportEncoding = exportParams.EncodingReported };
                     // TODO: To improve our ability to passthrough, we could consider using Pdfium to apply the transform to
                     // the underlying PDF file. For example, doing color shifting on individual text + image objects, or
                     // applying matrix changes.
@@ -133,6 +133,7 @@ public class PdfExporter
                     }
                     if (passthrough)
                     {
+                        pageState.ReportEncoding?.Invoke(pageState.PageIndex, null);
                         pdfPages.Add(pageState);
                     }
                     else
@@ -351,7 +352,9 @@ public class PdfExporter
         if (state.CancelToken.IsCancellationRequested) return state;
         var image = state.Image;
         state.ExportMetadata = image.Metadata;
-        if (image.ImageContext.Rotation is { } options &&
+        state.Options = image.ImageContext.Rotation;
+        state.OriginalQuality = image.Metadata.Quality;
+        if (state.Options is { } options &&
             image.TransformState.Transforms.Any(t => t is RotationTransform))
         {
             if (options.Preserve && image.TransformState.Transforms is [RotationTransform rotation] &&
@@ -367,14 +370,16 @@ public class PdfExporter
             string reason = !options.Preserve ? "настройка отключена" :
                 IsPdfStorage(image.Storage) ? "составная страница PDF или замена OCR" : "другие изменения страницы";
             options.Report($"PDF: растровый поворот — {reason}");
-            state.ExportMetadata = RotationMetadata(image, options);
+            state.ExportMetadata = RotationMetadata(image, options, out int originalQuality);
+            state.OriginalQuality = originalQuality;
         }
         state.Embedder = GetRenderedImageOrDirectJpegEmbedder(image, state.ExportMetadata);
         return state;
     }
 
-    private static ImageMetadata RotationMetadata(ProcessedImage image, RotationOptions settings)
+    internal static ImageMetadata RotationMetadata(ProcessedImage image, RotationOptions settings, out int originalQuality)
     {
+        originalQuality = image.Metadata.Quality;
         var metadata = image.Metadata;
         if (metadata.Lossless || settings.Compression == 3)
         {
@@ -388,6 +393,7 @@ public class PdfExporter
             using var input = File.OpenRead(file.FullPath);
             quality = JpegQuality.Estimate(input, settings.Report);
         }
+        originalQuality = quality;
         if (quality <= 0)
         {
             quality = settings.Fallback;
@@ -427,6 +433,10 @@ public class PdfExporter
         {
             var exportFormat = state.Embedder!.PrepareForExport(state.ExportMetadata);
             DrawImageOnPage(state.Page, state.Embedder, state.Image.Metadata.PageSize, exportFormat, state.Compat, state.PdfRotation);
+            state.ReportEncoding?.Invoke(state.PageIndex,
+                state.PdfRotation != 0 || state.Embedder is DirectJpegEmbedder ? null :
+                PdfEncodingInfo.Describe(state.Image, state.Options, state.OriginalQuality,
+                    state.ExportMetadata.Quality, exportFormat.FileFormat == ImageFileFormat.Jpeg));
             if (state.OcrTask?.Result != null)
             {
                 DrawOcrTextOnPage(state.Page, state.OcrTask.Result, state.GlyphlessFont.Value);
@@ -759,7 +769,7 @@ public class PdfExporter
         return (realWidth, realHeight);
     }
 
-    private static bool IsPdfStorage(IImageStorage storage) => storage switch
+    internal static bool IsPdfStorage(IImageStorage storage) => storage switch
     {
         ImageFileStorage fileStorage => Path.GetExtension(fileStorage.FullPath).ToLowerInvariant() == ".pdf",
         ImageMemoryStorage memoryStorage => memoryStorage.TypeHint == ".pdf",
@@ -793,6 +803,9 @@ public class PdfExporter
             Compat = compat;
         }
 
+        public Action<int, PdfEncodingInfo?>? ReportEncoding { get; init; }
+        public RotationOptions? Options { get; set; }
+        public int OriginalQuality { get; set; }
         public double PdfRotation { get; set; }
         public ImageMetadata ExportMetadata { get; set; } = null!;
         public ProcessedImage Image { get; }

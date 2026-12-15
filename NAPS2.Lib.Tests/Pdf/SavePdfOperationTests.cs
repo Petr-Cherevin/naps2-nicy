@@ -55,6 +55,39 @@ public class SavePdfOperationTests : ContextualTests
     }
 
     [Fact]
+    public async Task EncodingBadgeOnlyAfterCommit()
+    {
+        ImageContext.Rotation = new RotationOptions(2, true, true, 0, 90, 87, _ => { });
+        using var item = new UiImage(ScanningContext.CreateProcessedImage(LoadImage(ImageResources.dog_png), lossless: true));
+        item.AddTransform(new RotationTransform(1.25));
+        using var rotation = item.GetClonedImage();
+        Assert.Null(PdfEncodingInfo.Predict(rotation, false));
+        item.AddTransform(new CropTransform(2, 2, 2, 2));
+        using var snapshot = item.GetClonedImage();
+        var prediction = PdfEncodingInfo.Predict(snapshot, false);
+        Assert.True(prediction is { Jpeg: false, Cropped: true, Rotated: true });
+        foreach (bool commit in new[] { false, true })
+        {
+            var op = CreateOperation();
+            op.Destination = new PdfDestination((_, _) => null);
+            op.Commit = (temp, path) =>
+            {
+                if (!commit) return false;
+                File.Move(temp, path);
+                return true;
+            };
+            op.PageWritten = (image, info) => item.ConfirmEncoding(image, info, item.RotationSettings);
+            Assert.True(Start(op, P("badge.pdf"), [snapshot]));
+            Assert.Equal(commit, await op.Success);
+            if (!commit) Assert.Null(item.LastEncoding);
+            else Assert.Equal(prediction, item.LastEncoding?.Info);
+        }
+        item.AddTransform(new RotationTransform(90));
+        Assert.Null(item.LastEncoding);
+        Assert.False(item.ConfirmEncoding(snapshot, prediction, item.RotationSettings));
+    }
+
+    [Fact]
     public async Task SingleFile()
     {
         var op = CreateOperation();

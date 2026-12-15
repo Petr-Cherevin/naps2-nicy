@@ -49,7 +49,20 @@ public class RotationTests : ContextualTests
         using var image = ScanningContext.CreateProcessedImage(new ImageFileStorage(input));
         using var rotated = image.WithTransform(new RotationTransform(1.25));
         var output = P("rotated.pdf");
-        Assert.True(await new PdfExporter(ScanningContext).Export(output, [rotated], ocrParams: new OcrParams("eng")));
+        var anticipated = PdfEncodingInfo.Predict(rotated, false);
+        var reports = new List<PdfEncodingInfo?>();
+        var parameters = new PdfExportParams { EncodingReported = (_, info) => reports.Add(info) };
+        Assert.True(await new PdfExporter(ScanningContext).Export(output, [rotated], parameters, new OcrParams("eng")));
+        var confirmed = Assert.Single(reports);
+        Assert.Equal(anticipated, confirmed);
+        if (preserve) Assert.Null(confirmed);
+        else
+        {
+            Assert.True(confirmed!.Jpeg);
+            Assert.Equal(87, confirmed.OriginalQuality);
+            Assert.Equal(expected, confirmed.Quality);
+            Assert.Equal(2, confirmed.Method);
+        }
         PdfAsserts.AssertContainsTextOnce("rotation", output);
         lock (PdfiumNativeLibrary.Instance)
         {

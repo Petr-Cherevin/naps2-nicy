@@ -183,6 +183,7 @@ internal class CombinedSettingsForm : EtoDialogBase
             panel.Save();
         }
         _scanningContext.ImageContext.Rotation = Config.RotationOptions();
+        _desktop.DesktopForm.QueueBadgeRefresh();
         if (naming != Config.Get(c => c.PdfSettings.ExternalNameEnabled))
             _desktop.DesktopForm.ApplyToolbarSettings();
         _saved = true;

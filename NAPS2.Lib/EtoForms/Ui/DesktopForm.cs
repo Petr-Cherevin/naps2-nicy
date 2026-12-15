@@ -141,6 +141,7 @@ public abstract class DesktopForm : EtoFormBase
         _thumbnailController.ListView = _listView;
         _thumbnailController.ThumbnailSizeChanged += ThumbnailController_ThumbnailSizeChanged;
         EtoPlatform.Current.AttachDpiDependency(this, scale => _thumbnailController.Oversample = scale);
+        ImageList.EncodingChanged += QueueBadgeRefresh;
         ImageList.SelectionChanged += ImageList_SelectionChanged;
         ImageList.ImagesUpdated += ImageList_ImagesUpdated;
         ImageList.ImagesThumbnailInvalidated += ImageList_ImagesThumbnailInvalidated;
@@ -348,6 +349,7 @@ public abstract class DesktopForm : EtoFormBase
 
         // TODO: Make sure we don't have any remaining memory leaks (toolbars? commands?)
         _thumbnailController.ThumbnailSizeChanged -= ThumbnailController_ThumbnailSizeChanged;
+        ImageList.EncodingChanged -= QueueBadgeRefresh;
         ImageList.SelectionChanged -= ImageList_SelectionChanged;
         ImageList.ImagesUpdated -= ImageList_ImagesUpdated;
         ImageList.ImagesThumbnailInvalidated -= ImageList_ImagesThumbnailInvalidated;
@@ -624,7 +626,7 @@ public abstract class DesktopForm : EtoFormBase
 
     // Redraws the thumbnails (and so their badges) shortly after a change. Changes often come in bulk and from other
     // threads, so they're batched into a single refresh on the UI thread.
-    private void QueueBadgeRefresh()
+    internal void QueueBadgeRefresh()
     {
         if (Interlocked.Exchange(ref _badgeRefreshQueued, 1) == 1)
         {

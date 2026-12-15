@@ -6,6 +6,7 @@ using Eto.Forms;
 using Google.Protobuf;
 using NAPS2.ImportExport.Images;
 using NAPS2.Ocr;
+using NAPS2.Pdf;
 
 namespace NAPS2.EtoForms.Widgets;
 
@@ -44,6 +45,19 @@ public class ImageListViewBehavior : ListViewBehavior<UiImage>
         public string? Language;
         public PageTextStatus? Status;
         public bool Pending;
+        public RotationOptions? Settings;
+        public PdfOcrScope Scope;
+        public PdfEncodingInfo? Prediction;
+        public bool Predicted;
+    }
+
+    internal EncodingBadge? GetEncodingBadge(UiImage item)
+    {
+        if (item.LastEncoding is { } saved && saved.Settings == item.RotationSettings)
+            return saved.Info == null ? null : new EncodingBadge(saved.Info, true);
+        if (!_statusCache.TryGetValue(item, out var entry)) return null;
+        lock (entry)
+            return entry.Prediction == null ? null : new EncodingBadge(entry.Prediction, false);
     }
 
     // Badge size and distance from the top-left corner, as fractions of the thumbnail size
@@ -120,14 +134,20 @@ public class ImageListViewBehavior : ListViewBehavior<UiImage>
     public Bitmap? GetBadgeFor(UiImage item)
     {
         if (item.IsDisposed) return null;
-        var state = item.TransformState;
+        var state = item.GetImageWeakReference().ProcessedImage;
+        var settings = item.RotationSettings;
+        var scope = _config.DesktopPdfOcrScope();
         var language = _config.Get(c => c.OcrLanguageCode);
         var entry = _statusCache.GetValue(item, _ => new BadgeCacheState());
         lock (entry)
         {
-            if (!Equals(entry.State, state) || entry.Language != language)
+            if (!ReferenceEquals(entry.State, state) || entry.Language != language || entry.Settings != settings || entry.Scope != scope)
             {
                 entry.State = state;
+                entry.Settings = settings;
+                entry.Scope = scope;
+                entry.Prediction = null;
+                entry.Predicted = false;
                 entry.Language = language;
                 entry.Status = null;
                 entry.Pending = false;
@@ -220,12 +240,38 @@ public class ImageListViewBehavior : ListViewBehavior<UiImage>
                     var result = previous is { } old
                         ? _pageTextStatusProvider.GetStatusAfterOcrChange(item, old)
                         : _pageTextStatusProvider.GetStatus(item);
+                    PdfEncodingInfo? prediction;
+                    bool predict;
+                    PdfOcrScope scope;
+                    lock (entry)
+                    {
+                        if (!ReferenceEquals(entry.State, state)) continue;
+                        scope = entry.Scope;
+                        predict = !entry.Predicted || previous != result;
+                        prediction = entry.Prediction;
+                    }
+                    if (predict && EtoPlatform.Current.IsWinForms)
+                    {
+                        try
+                        {
+                            using var snapshot = item.GetClonedImage();
+                            prediction = PdfEncodingInfo.Predict(snapshot,
+                                scope == PdfOcrScope.AllScans || result == PageTextStatus.Recognized);
+                        }
+                        catch (Exception ex)
+                        {
+                            Log.ErrorException("Could not predict PDF encoding", ex);
+                            prediction = null;
+                        }
+                    }
                     bool changed = false;
                     lock (entry)
                     {
-                        if (Equals(entry.State, state) && entry.Language == language)
+                        if (ReferenceEquals(entry.State, state) && entry.Language == language)
                         {
-                            changed = entry.Status != result;
+                            changed = entry.Status != result || prediction != entry.Prediction;
+                            entry.Prediction = prediction;
+                            entry.Predicted = true;
                             entry.Status = result;
                             entry.Pending = false;
                         }
@@ -240,7 +286,7 @@ public class ImageListViewBehavior : ListViewBehavior<UiImage>
                     Log.ErrorException("Error checking OCR badge in background", ex);
                     lock (entry)
                     {
-                        if (Equals(entry.State, state) && entry.Language == language)
+                        if (ReferenceEquals(entry.State, state) && entry.Language == language)
                             entry.Pending = false;
                     }
                 }

@@ -27,6 +27,7 @@ public class WinFormsListView<T> : IListView<T> where T : notnull
         { Alignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter };
 
     private readonly ListView _view;
+    private readonly EncodingOverlay? _encoding;
     private readonly Eto.Forms.Control _viewEtoControl;
     private readonly ListViewBehavior<T> _behavior;
 
@@ -53,10 +54,12 @@ public class WinFormsListView<T> : IListView<T> where T : notnull
             _pageNumberSelectionBrush = null;
             if (!_view.IsDisposed) _view.Invalidate();
         }
+        if (behavior is ImageListViewBehavior) _encoding = new EncodingOverlay(_view);
         EventHandler colorsChanged = (_, _) => ResetDrawingResources();
         _behavior.ColorScheme.ColorSchemeChanged += colorsChanged;
         _view.Disposed += (_, _) =>
         {
+            _encoding?.Dispose();
             _behavior.ColorScheme.ColorSchemeChanged -= colorsChanged;
             ResetDrawingResources();
         };
@@ -216,8 +219,7 @@ public class WinFormsListView<T> : IListView<T> where T : notnull
     private void DrawPageTextBadge(Graphics graphics, ListViewItem item, int x, int y, int width, int height)
     {
         if (_behavior is not ImageListViewBehavior imageBehavior ||
-            item.Tag is not UiImage uiImage ||
-            imageBehavior.GetBadgeFor(uiImage) is not { } badge)
+            item.Tag is not UiImage uiImage)
         {
             return;
         }
@@ -228,7 +230,11 @@ public class WinFormsListView<T> : IListView<T> where T : notnull
         int offset = Math.Max(1, (int) Math.Round(Math.Min(width, height) * 0.015));
         var oldInterpolation = graphics.InterpolationMode;
         graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
-        graphics.DrawImage(badge.ToSD(), new Rectangle(x + offset, y + offset, size, size));
+        if (imageBehavior.GetBadgeFor(uiImage) is { } badge)
+            graphics.DrawImage(badge.ToSD(), new Rectangle(x + offset, y + offset, size, size));
+        int iconSize = Math.Min(Math.Min(width, height), Math.Max(size, (int)Math.Round(16 * _dpiScale)));
+        _encoding?.Draw(graphics, item, imageBehavior.GetEncodingBadge(uiImage),
+            new Rectangle(x + Math.Max(0, width - offset - iconSize), y + offset, iconSize, iconSize));
         graphics.InterpolationMode = oldInterpolation;
     }
 
@@ -580,6 +586,7 @@ public class WinFormsListView<T> : IListView<T> where T : notnull
 
     private void OnMouseMove(object? sender, MouseEventArgs e)
     {
+        _encoding?.Hover(e.Location);
         if (_behavior.UseHandCursor)
         {
             _view.Cursor = _view.GetItemAt(e.X, e.Y) == null ? Cursors.Default : Cursors.Hand;
@@ -588,6 +595,7 @@ public class WinFormsListView<T> : IListView<T> where T : notnull
 
     private void OnMouseLeave(object? sender, EventArgs e)
     {
+        _encoding?.Clear();
         if (_behavior.UseHandCursor)
         {
             _view.Cursor = Cursors.Default;

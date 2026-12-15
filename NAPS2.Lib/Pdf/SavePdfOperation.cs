@@ -26,6 +26,7 @@ internal class SavePdfOperation : OperationBase
         AllowBackground = true;
     }
 
+    internal Action<ProcessedImage, PdfEncodingInfo?>? PageWritten { get; set; }
     internal PdfDestination? Destination { get; set; }
     internal Func<string, string, bool>? Commit { get; set; }
 
@@ -122,12 +123,14 @@ internal class SavePdfOperation : OperationBase
                             InvokeStatusChanged();
                         }
                     }) : null, CancelToken);
+                    var encodings = new PdfEncodingInfo?[imagesForFile.Length];
                     Task<bool> ExportTo(string target) =>
                             _pdfExporter.Export(target, imagesForFile,
                                 new PdfExportParams(pdfSettings.Metadata.Substitute(_nameManager, context.DateTime),
                                     pdfSettings.Encryption, pdfSettings.Compat, pdfSettings.Compression)
                                 {
-                                    OcrScope = ocrScope
+                                    OcrScope = ocrScope,
+                                    EncodingReported = PageWritten == null ? null : (index, info) => encodings[index] = info
                                 },
                                 ocrParams, progress, (done, total) =>
                                 {
@@ -177,6 +180,8 @@ internal class SavePdfOperation : OperationBase
                         AttachmentName = Path.GetFileName(currentFileName)
                     });
                     _savedPaths.Add(currentFileName);
+                    for (int j = 0; j < imagesForFile.Length; j++)
+                        PageWritten?.Invoke(imagesForFile[j], encodings[j]);
                     i++;
                     if (!singleFile)
                     {
