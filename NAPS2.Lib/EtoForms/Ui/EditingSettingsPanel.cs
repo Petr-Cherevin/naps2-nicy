@@ -39,7 +39,7 @@ internal class EditingSettingsPanel : SettingsPanel
         _quality.ToolTip = T("Качество JPEG в ручном режиме.", "Manual JPEG quality.");
         _fallback.ToolTip = T("Если качество импортированного изображения определить не удалось.", "Used if imported JPEG quality is unknown.");
         _precise.ToolTip = T("Уточнять найденный угол с шагом 0,01°.", "Refine the angle in steps of 0.01°.");
-        _preserve.ToolTip = T("По возможности встраивать исходное изображение и задавать угол средствами PDF.", "Embed the original image with a PDF rotation matrix when possible.");
+        _preserve.ToolTip = T("По возможности задавать угол средствами PDF. Отдельный поворот на 90°, 180° или 270° сохраняется средствами PDF и при выключенной настройке.", "Use PDF rotation when possible. A standalone 90°, 180° or 270° rotation uses PDF rotation even when this option is off.");
         _outlineMode.Items.Add(new ListItem { Text = PreviewEditingText.OutlineDuringDrag });
         _outlineMode.Items.Add(new ListItem { Text = PreviewEditingText.OutlineNone });
         _outlineMode.Items.Add(new ListItem { Text = PreviewEditingText.OutlineUntilApply });

@@ -32,6 +32,13 @@ internal class PdfPage : NativePdfiumObject
     // Pdfium returns 0-3 mapping to 0, 90, 180, 270
     public int Rotation => Native.FPDFPage_GetRotation(Handle) * 90;
 
+    internal void RotateClockwise(int degrees)
+    {
+        if (degrees % 90 != 0) throw new ArgumentOutOfRangeException(nameof(degrees));
+        int turns = ((Rotation / 90 + degrees / 90) % 4 + 4) % 4;
+        Native.FPDFPage_SetRotation(Handle, turns);
+    }
+
     public PdfMatrix DisplayToUserSpaceMatrix
     {
         get

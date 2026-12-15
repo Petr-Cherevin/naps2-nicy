@@ -111,6 +111,11 @@ public class PdfImporter
 
     private ProcessedImage GetImageFromPage(PdfPage page, ImportParams importParams)
     {
+        // Keep /Rotate on the source page. Extracting it into a bitmap would bake in
+        // the orientation and could recompress the JPEG on the next save.
+        if (_scanningContext.ImageContext.Rotation != null && page.Rotation != 0)
+            return ExportRawPdfPage(page, importParams);
+
         using var storage = PdfiumImageExtractor.GetSingleImage(_scanningContext.ImageContext, page, false);
         if (storage != null)
         {

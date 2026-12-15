@@ -26,6 +26,9 @@ internal sealed record PdfEncodingInfo(bool Jpeg, int OriginalQuality, int Quali
             }
             else return null;
         }
+        if (PdfExporter.QuarterTurn(image) != null &&
+            (!pdf || !replaceOcr || PdfiumPageTextReader.GetTextKind(image.Storage) != PdfPageTextKind.HiddenOverScan))
+            return null;
         if (options?.Preserve == true && transforms is [RotationTransform rotation] &&
             (!pdf || (!replaceOcr && Math.Abs(Math.IEEERemainder(rotation.Angle, 360)) < 45 &&
              PdfiumPageTextReader.GetTextKind(image.Storage) == PdfPageTextKind.HiddenOverScan))) return null;

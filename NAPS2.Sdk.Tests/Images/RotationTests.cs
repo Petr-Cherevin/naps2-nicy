@@ -23,6 +23,62 @@ public class RotationTests : ContextualTests
         Assert.Equal(original.VerticalResolution, result.VerticalResolution, 1);
     }
 
+    [Theory]
+    [InlineData(90, 90, 180, false)]
+    [InlineData(180, 90, 270, true)]
+    [InlineData(270, 90, 0, false)]
+    [InlineData(90, -90, 0, true)]
+    public async Task QuarterTurnRoundTrip(int first, int next, int expected, bool ocr)
+    {
+        SetUpFileStorage();
+        if (ocr) SetUpFakeOcr(ifNoMatch: "orientation", delay: 0);
+        ImageContext.Rotation = new RotationOptions(2, true, false, 2, 55, 85, _ => { });
+        using var original = LoadImage(ImageResources.dog);
+        var bytes = original.SaveToMemoryStream(ImageFileFormat.Jpeg, new ImageSaveOptions { Quality = 87 }).ToArray();
+        var input = P("original.jpg");
+        File.WriteAllBytes(input, bytes);
+        using var image = ScanningContext.CreateProcessedImage(new ImageFileStorage(input));
+        using var rotated = image.WithTransform(new RotationTransform(first));
+        var exporter = new PdfExporter(ScanningContext);
+        var reports = new List<PdfEncodingInfo?>();
+        var parameters = new PdfExportParams { EncodingReported = (_, info) => reports.Add(info) };
+        var firstPath = P("first.pdf");
+        Assert.Null(PdfEncodingInfo.Predict(rotated, false));
+        Assert.True(await exporter.Export(firstPath, [rotated], parameters, ocr ? new OcrParams("eng") : null));
+        CheckPage(firstPath, first);
+        await foreach (var imported in new PdfImporter(ScanningContext).Import(firstPath))
+        {
+            using var source = imported;
+            Assert.True(PdfExporter.IsPdfStorage(source.Storage));
+            using var turned = source.WithTransform(new RotationTransform(next));
+            Assert.Null(PdfEncodingInfo.Predict(turned, false));
+            var finalPath = P("final.pdf");
+            Assert.True(await exporter.Export(finalPath, [turned], parameters));
+            CheckPage(finalPath, expected);
+            using var cropped = turned.WithTransform(new CropTransform(2, 2, 2, 2));
+            Assert.Null(PdfExporter.QuarterTurn(cropped));
+            Assert.NotNull(PdfEncodingInfo.Predict(cropped, false));
+        }
+        Assert.Equal(2, reports.Count);
+        Assert.All(reports, report => Assert.Null(report));
+
+        void CheckPage(string path, int angle)
+        {
+            if (ocr) PdfAsserts.AssertContainsTextOnce("orientation", path);
+            lock (PdfiumNativeLibrary.Instance)
+            {
+                using var doc = PdfDocument.Load(path);
+                using var page = doc.GetPage(0);
+                Assert.Equal(angle, page.Rotation);
+                using var obj = Enumerable.Range(0, page.ObjectCount).Select(page.GetObject).Single(o => o.IsImage);
+                Assert.True(bytes.SequenceEqual(obj.GetImageDataRaw()));
+                Assert.True(Math.Abs(obj.Matrix.b) < 0.001);
+                var ratio = (double)original.Width / original.Height;
+                Assert.InRange(Math.Abs(page.Width / page.Height - (angle is 90 or 270 ? 1 / ratio : ratio)), 0, 0.01);
+            }
+        }
+    }
+
     [Fact]
     public void FineDeskewUsesHundredths()
     {

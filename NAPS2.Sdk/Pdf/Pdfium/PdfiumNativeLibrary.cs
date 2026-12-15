@@ -94,6 +94,8 @@ internal class PdfiumNativeLibrary : Unmanaged.NativeLibrary
 
     public delegate int FPDFPage_GetRotation_delegate(IntPtr page);
 
+    public delegate void FPDFPage_SetRotation_delegate(IntPtr page, int quarterTurns);
+
     public delegate bool FPDF_PageToDevice_delegate(IntPtr page, int startX, int startY, int sizeX, int sizeY,
         int rotate, double pageX, double pageY, out int deviceX, out int deviceY);
 
@@ -239,6 +241,8 @@ internal class PdfiumNativeLibrary : Unmanaged.NativeLibrary
     public FPDF_GetPageHeightF_delegate FPDF_GetPageHeightF => Load<FPDF_GetPageHeightF_delegate>();
     public FPDF_GetPageBoundingBox_delegate FPDF_GetPageBoundingBox => Load<FPDF_GetPageBoundingBox_delegate>();
     public FPDFPage_GetRotation_delegate FPDFPage_GetRotation => Load<FPDFPage_GetRotation_delegate>();
+
+    public FPDFPage_SetRotation_delegate FPDFPage_SetRotation => Load<FPDFPage_SetRotation_delegate>();
     public FPDF_PageToDevice_delegate FPDF_PageToDevice => Load<FPDF_PageToDevice_delegate>();
     public FPDF_RenderPageBitmap_delegate FPDF_RenderPageBitmap => Load<FPDF_RenderPageBitmap_delegate>();
     public FPDFText_LoadPage_delegate FPDFText_LoadPage => Load<FPDFText_LoadPage_delegate>();

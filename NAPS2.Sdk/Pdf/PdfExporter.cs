@@ -107,7 +107,12 @@ public class PdfExporter
                     // rather than rasterize that, rely on the pdf to do the skew transform, which should render better at
                     // different scaling.
                     bool passthrough = IsPdfStorage(image.Storage) && image.TransformState == TransformState.Empty;
-                    if (IsPdfStorage(image.Storage) && image.ImageContext.Rotation?.Preserve == true &&
+                    if (IsPdfStorage(image.Storage) && QuarterTurn(image) is int degrees)
+                    {
+                        pageState.PdfRotation = degrees;
+                        passthrough = true;
+                    }
+                    else if (IsPdfStorage(image.Storage) && image.ImageContext.Rotation?.Preserve == true &&
                         image.TransformState.Transforms is [RotationTransform rotation] &&
                         Math.Abs(Math.IEEERemainder(rotation.Angle, 360)) < 45 &&
                         GetPdfPageTextKind(image) == PdfPageTextKind.HiddenOverScan)
@@ -291,6 +296,12 @@ public class PdfExporter
         destDoc.ImportPages(sourceDoc, "1", state.PageIndex);
         if (state.PdfRotation == 0) return;
         using var page = destDoc.GetPage(state.PageIndex);
+        if (state.PdfRotation is 90 or 180 or 270)
+        {
+            page.RotateClockwise((int)state.PdfRotation);
+            state.Image.ImageContext.Rotation?.Report($"PDF: /Rotate {page.Rotation}°, исходное содержимое страницы сохранено");
+            return;
+        }
         var box = page.BoundingBox;
         float cx = (box.Left + box.Right) / 2, cy = (box.Bottom + box.Top) / 2;
         double radians = -state.PdfRotation * Math.PI / 180;
@@ -357,7 +368,8 @@ public class PdfExporter
         if (state.Options is { } options &&
             image.TransformState.Transforms.Any(t => t is RotationTransform))
         {
-            if (options.Preserve && image.TransformState.Transforms is [RotationTransform rotation] &&
+            if ((options.Preserve || QuarterTurn(image) != null) &&
+                image.TransformState.Transforms is [RotationTransform rotation] &&
                 !IsPdfStorage(image.Storage))
             {
                 using var original = image.WithNoTransforms();
@@ -432,14 +444,19 @@ public class PdfExporter
         lock (state.Document)
         {
             var exportFormat = state.Embedder!.PrepareForExport(state.ExportMetadata);
-            DrawImageOnPage(state.Page, state.Embedder, state.Image.Metadata.PageSize, exportFormat, state.Compat, state.PdfRotation);
+            // Draw the original image with its native media box. /Rotate applies to
+            // the entire page, including the text layer, after the content is drawn.
+            int turn = state.PdfRotation is 90 or 180 or 270 ? (int)state.PdfRotation : 0;
+            DrawImageOnPage(state.Page, state.Embedder, state.Image.Metadata.PageSize, exportFormat,
+                state.Compat, turn == 0 ? state.PdfRotation : 0);
+            if (turn != 0) state.Page.Elements.SetInteger("/Rotate", turn);
             state.ReportEncoding?.Invoke(state.PageIndex,
                 state.PdfRotation != 0 || state.Embedder is DirectJpegEmbedder ? null :
                 PdfEncodingInfo.Describe(state.Image, state.Options, state.OriginalQuality,
                     state.ExportMetadata.Quality, exportFormat.FileFormat == ImageFileFormat.Jpeg));
             if (state.OcrTask?.Result != null)
             {
-                DrawOcrTextOnPage(state.Page, state.OcrTask.Result, state.GlyphlessFont.Value);
+                DrawOcrTextOnPage(state.Page, state.OcrTask.Result, state.GlyphlessFont.Value, turn);
             }
         }
         state.IncrementProgress();
@@ -574,20 +591,33 @@ public class PdfExporter
         return state;
     }
 
-    private static void DrawOcrTextOnPage(PdfPage page, OcrResult ocrResult, PdfReference glyphlessFont)
+    private static void DrawOcrTextOnPage(PdfPage page, OcrResult ocrResult, PdfReference glyphlessFont, int turn)
     {
         var fonts = (PdfDictionary) page.Resources.Elements.GetValue("/Font", VCF.Create);
         fonts.Elements[GlyphlessFont.ResourceName] = glyphlessFont;
 
-        var pageHeight = page.Height.Point;
+        bool swap = turn is 90 or 270;
+        var pageHeight = swap ? page.Width.Point : page.Height.Point;
         var content = new StringBuilder();
         // Render mode 3 = invisible
-        content.Append("q BT 3 Tr\n");
+        // OCR bounds use the displayed orientation. Map those coordinates back
+        // to the unrotated media box before applying the page's /Rotate.
+        var width = FormatPdfNumber(page.Width.Point);
+        var height = FormatPdfNumber(page.Height.Point);
+        content.Append("q ");
+        content.Append(turn switch
+        {
+            90 => $"0 1 -1 0 {width} 0 cm ",
+            180 => $"-1 0 0 -1 {width} {height} cm ",
+            270 => $"0 -1 1 0 0 {height} cm ",
+            _ => ""
+        });
+        content.Append("BT 3 Tr\n");
         // To keep the content stream small, we only set the font size when it changes, and position each word relative
         // to the previous one (Td moves relative to the start of the previous Td, starting from the origin)
         double? lastFontSize = null;
         double lastX = 0, lastY = 0;
-        foreach (var info in GetGlyphlessOcrTextToDraw(page, ocrResult))
+        foreach (var info in GetGlyphlessOcrTextToDraw(page, ocrResult, swap))
         {
             var fontSize = RoundPdfNumber(info.FontSize);
             if (fontSize != lastFontSize)
@@ -615,10 +645,10 @@ public class PdfExporter
     private static string FormatPdfNumber(double value) =>
         value.ToString("0.##", CultureInfo.InvariantCulture);
 
-    private static IEnumerable<GlyphlessTextDrawInfo> GetGlyphlessOcrTextToDraw(PdfPage page, OcrResult ocrResult)
+    private static IEnumerable<GlyphlessTextDrawInfo> GetGlyphlessOcrTextToDraw(PdfPage page, OcrResult ocrResult, bool swap = false)
     {
-        double hAdjust = page.Width.Point / ocrResult.PageBounds.w;
-        double vAdjust = page.Height.Point / ocrResult.PageBounds.h;
+        double hAdjust = (swap ? page.Height.Point : page.Width.Point) / ocrResult.PageBounds.w;
+        double vAdjust = (swap ? page.Width.Point : page.Height.Point) / ocrResult.PageBounds.h;
         foreach (var line in ocrResult.Lines)
         {
             // The glyphless font's glyph goes from the baseline up to 1 em, so sizing the font to the distance from the
@@ -768,6 +798,12 @@ public class PdfExporter
 
         return (realWidth, realHeight);
     }
+
+    // Only a pure rotation is safe: never bypass a crop, redaction or other edit.
+    internal static int? QuarterTurn(ProcessedImage image) =>
+        image.ImageContext.Rotation != null &&
+        image.TransformState.Transforms is [RotationTransform { Angle: 90 or 180 or 270 } rotation]
+            ? (int)rotation.Angle : null;
 
     internal static bool IsPdfStorage(IImageStorage storage) => storage switch
     {
